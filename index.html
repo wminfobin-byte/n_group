@@ -1685,10 +1685,10 @@ tr.vc-left:hover{opacity:.75}
 <div class="page" id="page-cancel-inflect">
 <div class="container">
   <div id="cdView-inflect">
-    <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn btn-success btn-sm" onclick="cdInfDownloadExcel()">Excel 다운로드</button></div>
-    <div class="cd-subtabs">
+    <div class="cd-subtabs" style="align-items:center">
       <div class="cd-subtab active" data-inf="ev" onclick="cdInfSetSub('ev')">변곡점 비교</div>
       <div class="cd-subtab" data-inf="pd" onclick="cdInfSetSub('pd')">기간 비교</div>
+      <button class="btn btn-success btn-sm" style="margin-left:auto" onclick="cdInfDownloadExcel()">Excel 다운로드</button>
     </div>
       <div id="cdInfCtl"></div>
       <div id="cdInfWarn"></div>
