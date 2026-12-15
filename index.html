@@ -1699,7 +1699,7 @@ tr.vc-left:hover{opacity:.75}
     </div>
     <div id="cdInfViewPd" class="hidden">
       <div class="table-section"><h3>비교할 기간</h3><div id="cdInfPdEdit"></div></div>
-      <div class="table-section"><h3>기간별 취소율 <span class="table-sub">직접 정한 기간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div class="cd-wide-table" id="cdInfPd"></div></div>
+      <div class="table-section"><h3>기간별 취소율 <span class="table-sub">직접 정한 기간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div id="cdInfPdChartWrap" class="hidden" style="height:320px;margin-bottom:12px"><canvas id="cdInfPdChartCv"></canvas></div><div class="cd-wide-table" id="cdInfPd"></div></div>
     </div>
   </div>
 </div>
@@ -7238,7 +7238,7 @@ function cdInfPeriods(list,periods,today){
 }
 // ==CD-INF-CORE-END==
 
-let cdInfProduct='일본어',cdInfWin=90,cdInfChart=null,cdInfCache=null,cdInfSub='ev',cdInfPdBase='prev';
+let cdInfProduct='일본어',cdInfWin=90,cdInfChart=null,cdInfPdChart=null,cdInfCache=null,cdInfSub='ev',cdInfPdBase='prev';
 const CD_INF_EV_KEY='cd_inf_events';
 function cdInfEvents(p){let all={};try{all=JSON.parse(localStorage.getItem(CD_INF_EV_KEY)||'null')||{};}catch(e){}
   return Array.isArray(all[p])?all[p]:(CD_INF_DEFAULT[p]||[]).map(e=>({...e}));}
@@ -7279,6 +7279,32 @@ function cdInfSetSub(v){cdInfSub=v==='pd'?'pd':'ev';
   document.getElementById('cdInfViewEv').classList.toggle('hidden',cdInfSub!=='ev');
   document.getElementById('cdInfViewPd').classList.toggle('hidden',cdInfSub!=='pd');
   cdRenderInflect();}
+// 기간별 그래프 — 기간마다 취소율 막대(현재·예상·7·30·90일 안) + 최초 계약수 선(오른쪽 축). 막대 위에 값.
+function cdInfRenderPdChart(ok){
+  const wrap=document.getElementById('cdInfPdChartWrap'),cv=document.getElementById('cdInfPdChartCv');
+  if(cdInfPdChart){cdInfPdChart.destroy();cdInfPdChart=null;}
+  if(!wrap||!cv)return;
+  wrap.classList.toggle('hidden',!ok.length);
+  if(!ok.length||typeof Chart==='undefined')return;
+  const wrapLab=str=>{const out=[];let cur='';for(const w of String(str).split(' ')){if(cur&&(cur+' '+w).length>16){out.push(cur);cur=w;}else cur=cur?cur+' '+w:w;}if(cur)out.push(cur);return out.slice(0,3);};
+  const labels=ok.map(r=>wrapLab(`${r.i+1}. ${r.t||`${r.s}~${r.e}`}`));
+  const pc=v=>v==null?null:+(v*100).toFixed(1);
+  const nr=(r,N)=>pc(cdInfRate(r.stat.N[N].x,r.stat.N[N].m));
+  const bars=[['취소율(현재)','#4361ee',r=>pc(cdInfTot(r.stat))],['예상 최종 취소율','#f0920e',r=>pc(cdInfEst(r.stat))],
+    ['7일 안','#9ad9d2',r=>nr(r,7)],['30일 안','#2ec4b6',r=>nr(r,30)],['90일 안','#167d74',r=>nr(r,90)]];
+  const valLab={id:'cdInfPdVal',afterDatasetsDraw(ch){const{ctx}=ch;ctx.save();ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillStyle='#334155';
+    ch.data.datasets.forEach((ds,di)=>{if(ds.type!=='bar'||!ch.isDatasetVisible(di))return;ch.getDatasetMeta(di).data.forEach((el,k)=>{const v=ds.data[k];if(v==null)return;ctx.fillText(v.toFixed(1),el.x,el.y-3);});});ctx.restore();}};
+  cdInfPdChart=new Chart(cv,{
+    data:{labels,datasets:[
+      ...bars.map(([l,c,f])=>({type:'bar',label:l,data:ok.map(f),backgroundColor:c,borderRadius:3,maxBarThickness:34,order:2})),
+      {type:'line',label:'최초 계약수',data:ok.map(r=>r.stat.n),borderColor:'#94a3b8',backgroundColor:'#94a3b8',borderDash:[4,4],pointRadius:4,yAxisID:'y2',order:1},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},layout:{padding:{top:16}},
+      plugins:{datalabels:{display:false},legend:{position:'bottom'},tooltip:{callbacks:{label:x=>x.dataset.yAxisID==='y2'?`${x.dataset.label}: ${(x.parsed.y||0).toLocaleString()}건`:`${x.dataset.label}: ${x.parsed.y==null?'-':x.parsed.y.toFixed(1)+'%'}`}}},
+      scales:{x:{ticks:{autoSkip:false,maxRotation:0}},y:{beginAtZero:true,ticks:{callback:v=>v+'%'}},y2:{position:'right',beginAtZero:true,grid:{display:false},ticks:{callback:v=>v.toLocaleString()}}}},
+    plugins:[valLab]
+  });
+}
 function cdInfSetPdBase(v){cdInfPdBase=v==='first'?'first':'prev';cdRenderInflect();}
 function cdInfRenderPeriods(list,today){
   const pl=cdInfPeriodList(cdInfProduct);
@@ -7293,7 +7319,7 @@ function cdInfRenderPeriods(list,today){
     (pl.length?`<button class="cd-quick-btn" onclick="cdInfPdClear()">모두 지우기</button>`:'')+`<span>신청일 기준, 시작·종료일 포함. 기간끼리 겹쳐도 됩니다. 제품마다 따로 저장되고 동기화됩니다.</span></div>`;
   document.getElementById('cdInfPdEdit').innerHTML=et;
   const box=document.getElementById('cdInfPd');
-  if(!pl.length){box.innerHTML='<div class="cd-bk-cap">기간을 추가하면 여기에 표가 나옵니다.</div>';return;}
+  if(!pl.length){box.innerHTML='<div class="cd-bk-cap">기간을 추가하면 여기에 표가 나옵니다.</div>';cdInfRenderPdChart([]);return;}
   const rs=cdInfPeriods(list,pl,today);
   const lab=r=>`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
   let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">시작 ~ 종료</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
@@ -7313,6 +7339,7 @@ function cdInfRenderPeriods(list,today){
     t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승, 초록 = 하락. 최근 기간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   }
   box.innerHTML=t;
+  cdInfRenderPdChart(ok);
 }
 // 섹션 캡쳐 — 버튼이 든 .table-section을 PNG로. 표가 화면보다 넓으면 표 폭으로 넓혀 잘리지 않게(pvCapture 방식),
 //  제목 아래에 제품·기준일을 잠깐 넣어 찍고, 버튼(cdinf-nocap)은 빼고 찍는다.
@@ -7332,7 +7359,7 @@ async function cdInfCapture(btn){
   wraps.forEach(w=>w.style.overflow='visible');sec.style.boxSizing='border-box';sec.style.width=fullW+'px';
   if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
   const old=btn.textContent;btn.textContent='캡쳐 중…';btn.disabled=true;
-  if(cdInfChart&&sec.contains(cdInfChart.canvas))try{cdInfChart.resize();}catch(e){}
+  for(const ch of [cdInfChart,cdInfPdChart])if(ch&&sec.contains(ch.canvas))try{ch.resize();}catch(e){}
   await new Promise(r=>setTimeout(r,150));
   try{
     const H=sec.scrollHeight,scale=Math.max(0.5,Math.min(2,16000/Math.max(fullW,H)));
@@ -7345,7 +7372,7 @@ async function cdInfCapture(btn){
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }catch(err){console.error(err);alert('캡쳐 실패: '+(err.message||err));}
   finally{note.remove();sec.style.width=saved.w;sec.style.boxSizing=saved.bs;wraps.forEach((w,i)=>w.style.overflow=saved.wr[i]);btn.textContent=old;btn.disabled=false;
-    if(cdInfChart&&sec.contains(cdInfChart.canvas))try{cdInfChart.resize();}catch(e){}}
+    for(const ch of [cdInfChart,cdInfPdChart])if(ch&&sec.contains(ch.canvas))try{ch.resize();}catch(e){}}
 }
 function cdInfSetProduct(p){cdInfProduct=p;cdRenderInflect();}
 function cdInfSetWin(w){cdInfWin=+w||90;cdRenderInflect();}
