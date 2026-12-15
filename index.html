@@ -7317,6 +7317,17 @@ function cdInfUnits(dbRows,contracts,prod,basis){
 }
 // ==CD-INF-CORE-END==
 
+let cdInfBasis=localStorage.getItem('cd_inf_basis')==='occ'?'occ':'dist',cdInfImmCut=null;
+function cdInfSetBasis(v){cdInfBasis=v==='occ'?'occ':'dist';localStorage.setItem('cd_inf_basis',cdInfBasis);cdRenderInflect();}
+// 분배 기준 * — 기간 끝이 DB 마지막 분배일 −14일보다 뒤면 아직 계약이 더 붙을 수 있다
+function cdInfImm(endIso){return !!cdInfImmCut&&!!endIso&&endIso>cdInfImmCut;}
+// 지금 제품·기준의 단위 목록(DB + 계약). 예상 취소까지 단다.
+function cdInfList(today){
+  const U=cdInfUnits(cdInfDbAll(),cdInfAll(),cdInfProduct,cdInfBasis);
+  cdInfEstimate(U.units,today);
+  cdInfImmCut=cdInfBasis==='dist'&&U.dbMax?cdInfIso(new Date(new Date(U.dbMax+'T00:00:00').getTime()-14*864e5)):null;
+  return U;
+}
 let cdInfProduct='일본어',cdInfWin=90,cdInfChart=null,cdInfPdChart=null,cdInfCache=null,cdInfSub='ev',cdInfPdBase='prev';
 const CD_INF_EV_KEY='cd_inf_events';
 function cdInfEvents(p){let all={};try{all=JSON.parse(localStorage.getItem(CD_INF_EV_KEY)||'null')||{};}catch(e){}
@@ -7348,9 +7359,9 @@ function cdInfPdClear(){if(!confirm('이 제품의 기간을 모두 지울까요
 function cdInfPdFromEvents(){
   const l=cdInfPeriodList(cdInfProduct);
   if(l.length&&!confirm('지금 기간을 지우고 변곡점 구간으로 바꿀까요?'))return;
-  const all=cdInfAll().filter(c=>c.productType===cdInfProduct);
+  const today=cdInfDay(new Date()),all=cdInfList(today).units;
   const evS=cdInfEvents(cdInfProduct).filter(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.d)).sort((a,b)=>a.d.localeCompare(b.d));
-  const segs=cdInfSegments(all,evS,cdInfDay(new Date()));
+  const segs=cdInfSegments(all,evS,today);
   cdInfSavePeriods(cdInfProduct,segs.map(g=>({s:g.s,e:g.e,t:g.ev<0?'첫 변곡점 전':(evS[g.ev].t||evS[g.ev].d)})));
 }
 function cdInfSetSub(v){cdInfSub=v==='pd'?'pd':'ev';
@@ -7358,7 +7369,7 @@ function cdInfSetSub(v){cdInfSub=v==='pd'?'pd':'ev';
   document.getElementById('cdInfViewEv').classList.toggle('hidden',cdInfSub!=='ev');
   document.getElementById('cdInfViewPd').classList.toggle('hidden',cdInfSub!=='pd');
   cdRenderInflect();}
-// 기간별 그래프 — 기간마다 취소율 막대(현재·예상·7·30·90일 안) + 최초 계약수 선(오른쪽 축). 막대 위에 값.
+// 기간별 그래프 — 기간마다 취소율 막대(현재·예상·7·30·90일 안) + 계약률 선(왼쪽 %) + 계약수 선(오른쪽 축). 막대 위에 값.
 function cdInfRenderPdChart(ok){
   const wrap=document.getElementById('cdInfPdChartWrap'),cv=document.getElementById('cdInfPdChartCv');
   if(cdInfPdChart){cdInfPdChart.destroy();cdInfPdChart=null;}
@@ -7376,7 +7387,8 @@ function cdInfRenderPdChart(ok){
   cdInfPdChart=new Chart(cv,{
     data:{labels,datasets:[
       ...bars.map(([l,c,f])=>({type:'bar',label:l,data:ok.map(f),backgroundColor:c,borderRadius:3,maxBarThickness:34,order:2})),
-      {type:'line',label:'최초 계약수',data:ok.map(r=>r.stat.n),borderColor:'#94a3b8',backgroundColor:'#94a3b8',borderDash:[4,4],pointRadius:4,yAxisID:'y2',order:1},
+      {type:'line',label:'계약률',data:ok.map(r=>pc(cdInfCr(r.stat))),borderColor:'#7c3aed',backgroundColor:'#7c3aed',borderWidth:2.5,pointRadius:5,order:0},
+      {type:'line',label:'계약수',data:ok.map(r=>r.stat.n),borderColor:'#94a3b8',backgroundColor:'#94a3b8',borderDash:[4,4],pointRadius:4,yAxisID:'y2',order:1},
     ]},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},layout:{padding:{top:16}},
       plugins:{datalabels:{display:false},legend:{position:'bottom'},tooltip:{callbacks:{label:x=>x.dataset.yAxisID==='y2'?`${x.dataset.label}: ${(x.parsed.y||0).toLocaleString()}건`:`${x.dataset.label}: ${x.parsed.y==null?'-':x.parsed.y.toFixed(1)+'%'}`}}},
@@ -7404,18 +7416,18 @@ function cdInfRenderPeriods(list,today){
   let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">시작 ~ 종료</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   rs.forEach(r=>{
     const nm=`<td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab(r)}</td>`;
-    if(r.bad){t+=`<tr>${nm}<td>${esc(r.s)||'?'} ~ ${esc(r.e)||'?'}</td><td colspan="${9+CD_INF_NS.length*2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
-    t+=`<tr>${nm}<td style="white-space:nowrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat)}</tr>`;});
+    if(r.bad){t+=`<tr>${nm}<td>${esc(r.s)||'?'} ~ ${esc(r.e)||'?'}</td><td colspan="${cdInfW()+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
+    t+=`<tr>${nm}<td style="white-space:nowrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat,cdInfImm(r.e))}</tr>`;});
   t+='</tbody></table>';
   if(rs.some(r=>r.cut))t+=`<div class="cd-bk-cap" style="margin-top:6px">* 종료일이 데이터 마지막 신청일보다 뒤라 마지막 신청일까지만 들어 있습니다(일수·일평균도 그 기준).</div>`;
   const ok=rs.filter(r=>!r.bad);
   if(ok.length>1){
     t+=`<div class="cd-bk-ctl" style="margin-top:14px">증감 기준 <select onchange="cdInfSetPdBase(this.value)"><option value="prev"${cdInfPdBase==='prev'?' selected':''}>바로 위 기간 대비</option><option value="first"${cdInfPdBase==='first'?' selected':''}>첫 기간 대비</option></select></div>`;
-    t+=`<table class="cd-bk-tbl" style="margin-top:6px"><thead><tr><th>기간</th><th>최초 계약수</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
+    t+=`<table class="cd-bk-tbl" style="margin-top:6px"><thead><tr><th>기간</th><th>DB수</th><th>계약수</th><th>계약률</th><th>유지 계약률</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
     for(let k=1;k<ok.length;k++){const base=cdInfPdBase==='first'?ok[0]:ok[k-1],b=base.stat,a=ok[k].stat;
-      t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:300px;white-space:normal">${lab(ok[k])} <span style="color:#94a3b8;font-weight:600">vs ${base.i+1}</span></td><td>${a.n-b.n>0?'+':''}${cdNum(a.n-b.n)}</td>${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
+      t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:300px;white-space:normal">${lab(ok[k])} <span style="color:#94a3b8;font-weight:600">vs ${base.i+1}</span></td><td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
         CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`</tr>`;}
-    t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승, 초록 = 하락. 최근 기간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
+    t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승·계약률 하락, 초록 = 반대. 최근 기간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   }
   box.innerHTML=t;
   cdInfRenderPdChart(ok);
@@ -7426,22 +7438,20 @@ function cdInfRenderPdAround(list,pl,today){
   const box=document.getElementById('cdInfPdBA');if(!box)return;
   if(!pl.length){box.innerHTML='<div class="cd-bk-cap">기간을 추가하면 여기에 표가 나옵니다.</div>';return;}
   const esc=v=>String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
-  const W=7+CD_INF_NS.length*2;
-  const dRow=(lab,b,a)=>`<tr class="cdinf-drow"><td>${lab}</td><td></td>${a&&b?`<td>${a.n-b.n>0?'+':''}${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
-    cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
-    CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join(''):`<td colspan="${W}"></td>`}</tr>`;
+  const W=cdInfW();
+  const dRow=(lab,b,a)=>`<tr class="cdinf-drow"><td>${lab}</td><td></td>${a&&b?cdInfDeltaCells(b,a):`<td colspan="${W}"></td>`}</tr>`;
   const rs=cdInfAround(list,pl,today);
   let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">구분</th><th rowspan="2">시작 ~ 종료</th>')}<tbody>`;
   rs.forEach(r=>{
     const lab=`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
     if(r.bad){t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${lab}</td><td colspan="${W+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
     t+=`<tr><td rowspan="5" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}<div style="color:#94a3b8;font-weight:600;font-size:11px;margin-top:2px">${r.L}일</div></td>`+
-      `<td style="background:#eef2ff">전</td><td style="white-space:nowrap">${r.bS} ~ ${r.bE}</td>${cdInfCells(r.before)}</tr>`;
-    t+=`<tr><td style="background:#fef9c3;font-weight:700">기간</td><td style="white-space:nowrap">${r.s} ~ ${r.e}</td>${cdInfCells(r.cur)}</tr>`;
-    t+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${r.after?`${r.aS} ~ ${r.aE}${r.cut?' *':''}`:'-'}</td>${r.after?cdInfCells(r.after):`<td colspan="${W}">데이터 없음</td>`}</tr>`;
+      `<td style="background:#eef2ff">전</td><td style="white-space:nowrap">${r.bS} ~ ${r.bE}</td>${cdInfCells(r.before,cdInfImm(r.bE))}</tr>`;
+    t+=`<tr><td style="background:#fef9c3;font-weight:700">기간</td><td style="white-space:nowrap">${r.s} ~ ${r.e}</td>${cdInfCells(r.cur,cdInfImm(r.e))}</tr>`;
+    t+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${r.after?`${r.aS} ~ ${r.aE}${r.cut?' *':''}`:'-'}</td>${r.after?cdInfCells(r.after,cdInfImm(r.aE)):`<td colspan="${W}">데이터 없음</td>`}</tr>`;
     t+=dRow('기간−전',r.before,r.cur)+dRow('후−기간',r.cur,r.after);
   });
-  t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">전 = 기간과 같은 일수의 바로 앞, 후 = 바로 뒤. 빨강 = 취소율 상승, 초록 = 하락.'+
+  t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">전 = 기간과 같은 일수의 바로 앞, 후 = 바로 뒤. 빨강 = 취소율 상승·계약률 하락, 초록 = 반대.'+
     (rs.some(r=>r.cut)?' * 데이터 마지막 신청일까지라 \'후\'가 기간보다 짧습니다.':'')+' 최근 구간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   box.innerHTML=t;
 }
@@ -7515,20 +7525,32 @@ const CD_INF_MARK='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
 function cdInfMarkOf(i){return i<0?'':(CD_INF_MARK[i]||`(${i+1})`);}
 function cdInfRate(x,n){return n?x/n:null;}
 function cdInfPct(v){return v==null?'-':pct2(v);}
-function cdInfDeltaTd(b,a){if(b==null||a==null)return'<td>-</td>';const d=(a-b)*100,col=Math.abs(d)<0.05?'#64748b':d>0?'#dc2626':'#16a34a';return `<td style="color:${col};font-weight:800">${d>0?'+':''}${d.toFixed(1)}%p</td>`;}
+// good=true면 오르는 게 좋은 값(계약률) — 초록/빨강을 뒤집는다
+function cdInfDeltaTd(b,a,good){if(b==null||a==null)return'<td>-</td>';const d=(a-b)*100,col=Math.abs(d)<0.05?'#64748b':(d>0)!==!!good?'#dc2626':'#16a34a';return `<td style="color:${col};font-weight:800">${d>0?'+':''}${d.toFixed(1)}%p</td>`;}
 function cdInfTot(s){return cdInfRate(s.px+s.cx,s.n);}
+function cdInfCr(s){return cdInfRate(s.n,s.db);}                 // 계약률 = 계약수 ÷ DB수
+function cdInfKr(s){return cdInfRate(s.n-s.px-s.cx,s.db);}       // 유지 계약률 = (계약 − 배송전 − 배송후) ÷ DB수
+function cdInfW(){return 10+CD_INF_NS.length*2;}                 // cdInfCells 칸 수
+function cdInfSgn(v){return (v>0?'+':'')+cdNum(v);}
+// 증감 행 칸 (cdInfCells와 같은 칸 배치) — b 전, a 후
+function cdInfDeltaCells(b,a){
+  return `<td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}`+
+    `<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
+    cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
+    CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('');
+}
 function cdInfEst(s){return cdInfRate(s.px+s.cx+s.est,s.n);}
 function cdInfNCells(s){return CD_INF_NS.map(N=>{const b=s.N[N];const r=cdInfRate(b.x,b.m),part=b.m<s.n;
   return `<td class="cd-sep">${b.m?cdNum(b.x):'-'}</td><td style="font-weight:700;color:${r==null?'inherit':cdRateColor(r)}" title="모수 ${cdNum(b.m)}건 (신청 후 ${N}일 지난 계약${part?` — 전체 ${cdNum(s.n)}건 중`:''})">${cdInfPct(r)}${part&&b.m?'<span style="color:#94a3b8">*</span>':''}</td>`;}).join('');}
 function cdInfHead(first,extra){
-  return `<thead><tr><th rowspan="2">${first}</th>${extra||''}<th rowspan="2">최초 계약수</th><th colspan="2" class="cd-sep">배송전 취소</th><th colspan="2" class="cd-sep">배송후 취소</th>`+
+  return `<thead><tr><th rowspan="2">${first}</th>${extra||''}<th rowspan="2">DB수</th><th rowspan="2">계약수</th><th rowspan="2">계약률</th><th rowspan="2">유지<br>계약률</th><th colspan="2" class="cd-sep">배송전 취소</th><th colspan="2" class="cd-sep">배송후 취소</th>`+
     `<th rowspan="2" class="cd-sep">취소율<br>(현재)</th><th rowspan="2">예상 최종<br>취소율</th>`+
     CD_INF_NS.map(N=>`<th colspan="2" class="cd-sep">${N}일 안 취소율</th>`).join('')+`</tr>`+
     `<tr><th class="cd-sep">건수</th><th>비율</th><th class="cd-sep">건수</th><th>비율</th>`+CD_INF_NS.map(()=>`<th class="cd-sep">취소수</th><th>취소율</th>`).join('')+`</tr></thead>`;
 }
-function cdInfCells(s){
-  const t=cdInfTot(s),e=cdInfEst(s);
-  return `<td>${cdNum(s.n)}</td><td class="cd-sep">${cdNum(s.px)}</td><td>${cdInfPct(cdInfRate(s.px,s.n))}</td><td class="cd-sep">${cdNum(s.cx)}</td><td>${cdInfPct(cdInfRate(s.cx,s.n))}</td>`+
+function cdInfCells(s,imm){
+  const t=cdInfTot(s),e=cdInfEst(s),cr=cdInfCr(s),kr=cdInfKr(s),st=imm?'<span style="color:#94a3b8">*</span>':'';
+  return `<td>${s.db?cdNum(s.db):'-'}</td><td>${cdNum(s.n)}</td><td style="font-weight:800;color:#7c3aed">${cdInfPct(cr)}${cr!=null?st:''}</td><td style="font-weight:700">${cdInfPct(kr)}${kr!=null?st:''}</td><td class="cd-sep">${cdNum(s.px)}</td><td>${cdInfPct(cdInfRate(s.px,s.n))}</td><td class="cd-sep">${cdNum(s.cx)}</td><td>${cdInfPct(cdInfRate(s.cx,s.n))}</td>`+
     `<td class="cd-sep" style="font-weight:800;color:${t==null?'inherit':cdRateColor(t)}">${cdInfPct(t)}</td><td style="font-weight:700;color:#b45309">${cdInfPct(e)}</td>`+cdInfNCells(s);
 }
 function cdRenderInflect(){
@@ -7537,20 +7559,34 @@ function cdRenderInflect(){
   const all=cdInfAll();
   const prods=CD_PRODUCT_ORDER.filter(p=>all.some(c=>c.productType===p));
   if(!prods.includes(cdInfProduct)&&prods.length)cdInfProduct=prods.includes('일본어')?'일본어':prods[0];
-  const list=all.filter(c=>c.productType===cdInfProduct);
-  cdInfEstimate(list,today);
+  const U=cdInfList(today),list=U.units;
+  const nCt=list.filter(c=>c.k!=='d').length,nDb=list.length-nCt;
   const ev=cdInfEvents(cdInfProduct);
   const evS=[...ev].map((e,i)=>({...e,i})).filter(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.d)).sort((a,b)=>a.d.localeCompare(b.d));
   let min='',max='';for(const c of list){if(!c.day)continue;const d=cdInfIso(c.day);if(!min||d<min)min=d;if(!max||d>max)max=d;}
-  const nHist=cdAllFiles.filter(f=>f.type==='hist-daily').length,nHf=cdAllFiles.filter(f=>f.type==='hist-full').length;
+  const nHist=cdAllFiles.filter(f=>f.type==='hist-daily').length,nHf=cdAllFiles.filter(f=>f.type==='hist-full').length,nHdb=cdAllFiles.filter(f=>f.type==='hist-db').length;
+  const nSrcDb=typeof srcFilesByType==='function'?srcFilesByType('db').length:0;
   // 조작줄
   document.getElementById('cdInfCtl').innerHTML=`<div class="cd-bk-ctl">제품 <select onchange="cdInfSetProduct(this.value)">${prods.map(p=>`<option${p===cdInfProduct?' selected':''}>${p}</option>`).join('')}</select>`+
-    (min?`<span>신청일 ${min} ~ ${max} · 계약 ${list.length.toLocaleString()}건</span>`:'')+
-    `<span>과거 파일: 일마감 ${nHist}개 · 전체기간 ${nHf}개</span></div>`+
-    `<div class="cd-bk-cap">취소율 = (배송전 취소 + 배송후 취소) ÷ 최초 계약수 — WM 취소율 탭과 같은 판정. 조회기간 필터와 관계없이 전체 이력을 씁니다. `+
+    `<span style="margin-left:6px">계약 기준</span><span style="display:inline-flex;gap:2px">`+
+    [['dist','분배 기준'],['occ','발생 기준']].map(([v,l])=>`<button class="cd-quick-btn${cdInfBasis===v?' active':''}" style="${cdInfBasis===v?'background:#4361ee;color:#fff;border-color:#4361ee':''}" onclick="cdInfSetBasis('${v}')">${l}</button>`).join('')+`</span>`+
+    (min?`<span>${min} ~ ${max} · DB ${nDb.toLocaleString()}건 · 계약 ${nCt.toLocaleString()}건</span>`:'')+
+    `<span>과거 파일: 일마감 ${nHist}개 · 전체기간 ${nHf}개 · 분배 ${nHdb}개</span></div>`+
+    `<div class="cd-bk-cap">`+(cdInfBasis==='dist'
+      ?`<b>분배 기준</b> — 기간 안에 분배된 신규 DB와, 그 DB에 고객키로 붙은 계약(신청일 무관)으로 셉니다. 취소율도 그 계약으로 냅니다. 계약률 뒤 <b>*</b> = 분배 후 14일이 안 지난 DB가 있어 계약이 더 붙을 수 있음. `
+      :`<b>발생 기준</b> — 계약은 신청일, DB는 분배일로 같은 기간에 일어난 것끼리 셉니다. `)+
+    `계약률 = 계약수 ÷ DB수, 유지 계약률 = (계약수 − 배송전 − 배송후 취소) ÷ DB수. 신규 DB = 재콜·IN·callback/tv_b·군자·관리자 제외. `+
+    `취소율 = (배송전 취소 + 배송후 취소) ÷ 계약수 — WM 취소율 탭과 같은 판정. 조회기간 필터와 관계없이 전체 이력을 씁니다. `+
     `최근 계약은 아직 취소가 다 나오지 않아 <b>현재 취소율</b>이 낮게 보이므로, 구간끼리는 <b>N일 안 취소율</b>(신청 후 N일이 지난 계약만 모수, 배송전 취소는 날짜가 없어 모두 포함, <b>*</b> = 아직 N일이 안 지난 계약이 있어 지난 계약만으로 계산 — 칸에 마우스를 올리면 모수)이나 <b>예상 최종 취소율</b>(탭의 동일기간추정과 같은 식, 이 제품 계약만으로 계산)로 비교하세요.</div>`;
   const warns=[];
   if(!nHist||!nHf)warns.push('과거 파일이 없습니다. 공용폴더 「일본어 변곡점 취소율 비교」를 읽으려면 헤더의 [공용폴더 새로고침]을 누르세요.');
+  if(!nHdb)warns.push(`과거 분배(DB) 파일이 없습니다 — 공용폴더 「일본어 변곡점 취소율 비교/${CD_HIST_DB_DIR}」를 읽으려면 [공용폴더 새로고침]을 누르세요.`);
+  if(!nSrcDb)warns.push('2025-11 이후 DB(공용 원본 1-2 고객관리 DB수)가 이 PC에 없습니다 — 그 기간 DB수가 비어 보입니다.');
+  if(cdInfBasis==='dist'&&U.orphan)warns.push(`DB에 붙지 않은 계약 ${U.orphan.toLocaleString()}건(IN·재콜·군자·DB 파일이 없는 기간 등)은 분배 기준에서 빠집니다. [발생 기준]에서는 모두 셉니다.`);
+  {const dbM=new Set(cdInfDbAll().filter(r=>r.prod===cdInfProduct).map(r=>cdInfIso(r.day).slice(0,7))),ctM=new Set();
+    for(const c of all)if(c.productType===cdInfProduct&&c.day)ctM.add(cdInfIso(c.day).slice(0,7));
+    const miss=[...ctM].filter(m=>!dbM.has(m)).sort();
+    if(miss.length)warns.push(`계약은 있는데 DB가 없는 달: ${miss.join(', ')} — 그 달 DB수·계약률은 '-'(분배 기준이면 계약도 빠짐).`);}
   if(cdInfSub!=='pd'&&evS.length&&min&&evS[0].d<=min)warns.push(`첫 변곡점(${evS[0].d})이 데이터 첫 신청일(${min})보다 빠르거나 같아 그 이전 구간이 없습니다.`);
   document.getElementById('cdInfWarn').innerHTML=warns.map(w=>`<div class="cd-bk-warn">${w}</div>`).join('');
   if(cdInfSub==='pd'){cdInfRenderPeriods(list,today);return;}
@@ -7562,23 +7598,23 @@ function cdRenderInflect(){
   et+=`</tbody></table><div class="cd-bk-ctl" style="margin-top:8px"><button class="cd-quick-btn" onclick="cdInfEvAdd()">+ 변곡점 추가</button>`+
     (CD_INF_DEFAULT[cdInfProduct]?`<button class="cd-quick-btn" onclick="cdInfEvReset()">처음 값으로</button>`:'')+`<span>제품마다 따로 저장되고 동기화됩니다.</span></div>`;
   document.getElementById('cdInfEvents').innerHTML=et;
-  if(!list.length){['cdInfSeg','cdInfBA','cdInfMonthly'].forEach(id=>document.getElementById(id).innerHTML='<div class="cd-bk-cap">이 제품 계약이 없습니다.</div>');return;}
+  if(!list.length){['cdInfSeg','cdInfBA','cdInfMonthly'].forEach(id=>document.getElementById(id).innerHTML='<div class="cd-bk-cap">이 제품 DB·계약이 없습니다.</div>');return;}
   const evDisp=evS.map(e=>({d:e.d,t:e.t}));
   // 구간별
   const segs=cdInfSegments(list,evDisp,today);
   let st=`<table class="cd-bk-tbl">${cdInfHead('구간','<th rowspan="2">기간</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   segs.forEach((g,i)=>{
     const lab=g.ev<0?'첫 변곡점 전':`${cdInfMarkOf(g.ev)} ${evDisp[g.ev].t||evDisp[g.ev].d}`;
-    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat)}</tr>`;
+    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat,cdInfImm(g.e))}</tr>`;
   });
   document.getElementById('cdInfSeg').innerHTML=st+'</tbody></table>';
   // 직전 구간 대비 증감 (90일 안·예상 최종)
   if(segs.length>1){
-    let dt=`<table class="cd-bk-tbl" style="margin-top:10px"><thead><tr><th>변곡점</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
+    let dt=`<table class="cd-bk-tbl" style="margin-top:10px"><thead><tr><th>변곡점</th><th>계약률</th><th>유지 계약률</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
     for(let i=1;i<segs.length;i++){const a=segs[i].stat,b=segs[i-1].stat;
-      dt+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${cdInfMarkOf(segs[i].ev)} 직전 구간 대비</td>${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
+      dt+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${cdInfMarkOf(segs[i].ev)} 직전 구간 대비</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
         CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`</tr>`;}
-    document.getElementById('cdInfSeg').innerHTML+=dt+'</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승, 초록 = 하락.</div>';
+    document.getElementById('cdInfSeg').innerHTML+=dt+'</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승·계약률 하락, 초록 = 반대.</div>';
   }
   // 전후 같은 기간
   const wins=cdInfWindows(list,evDisp,cdInfWin,today);
@@ -7586,12 +7622,10 @@ function cdRenderInflect(){
   bt+=`<table class="cd-bk-tbl">${cdInfHead('변곡점','<th rowspan="2">전/후</th><th rowspan="2">기간</th>')}<tbody>`;
   wins.forEach((w,k)=>{
     const lab=`${cdInfMarkOf(k)} ${w.ev.t||w.ev.d}`;
-    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before)}</tr>`;
-    bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after):`<td colspan="${7+CD_INF_NS.length*2}">데이터 없음</td>`}</tr>`;
+    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before,cdInfImm(w.bE))}</tr>`;
+    bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after,cdInfImm(w.aE)):`<td colspan="${cdInfW()}">데이터 없음</td>`}</tr>`;
     const a=w.after,b=w.before;
-    bt+=`<tr class="cdinf-drow"><td>증감</td><td></td>${a?`<td>${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
-      cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
-      CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join(''):`<td colspan="${7+CD_INF_NS.length*2}"></td>`}</tr>`;
+    bt+=`<tr class="cdinf-drow"><td>증감</td><td></td>${a?cdInfDeltaCells(b,a):`<td colspan="${cdInfW()}"></td>`}</tr>`;
   });
   bt+=`</tbody></table>`;
   if(wins.some(w=>w.cut))bt+=`<div class="cd-bk-cap" style="margin-top:6px">* 데이터 마지막 신청일(${max})까지라 '후' 기간이 ${cdInfWin}일보다 짧습니다.</div>`;
@@ -7601,7 +7635,7 @@ function cdRenderInflect(){
   const mon=cdInfMonthly(list,today);
   const evMon=new Map();evS.forEach((e,k)=>{const m=e.d.slice(0,7);evMon.set(m,(evMon.get(m)||'')+cdInfMarkOf(k));});
   let mt=`<table class="cd-bk-tbl">${cdInfHead('월')}<tbody>`;
-  mon.forEach(r=>{const mk=evMon.get(r.ym);mt+=`<tr${mk?' style="background:#fff1f2"':''}><td style="white-space:nowrap;font-weight:700">${r.ym}${mk?` <span style="color:#d1182b">${mk}</span>`:''}</td>${cdInfCells(r.stat)}</tr>`;});
+  mon.forEach(r=>{const mk=evMon.get(r.ym);mt+=`<tr${mk?' style="background:#fff1f2"':''}><td style="white-space:nowrap;font-weight:700">${r.ym}${mk?` <span style="color:#d1182b">${mk}</span>`:''}</td>${cdInfCells(r.stat,cdInfImm(r.ym+'-31'))}</tr>`;});
   const T=cdInfStat(list,today);
   mt+=`<tr style="font-weight:800;background:#f8f9fc"><td>전체</td>${cdInfCells(T)}</tr></tbody></table>`;
   document.getElementById('cdInfMonthly').innerHTML=mt;
@@ -7617,7 +7651,8 @@ function cdInfRenderChart(mon,evS){
     ctx.setLineDash([]);ctx.fillStyle='#d1182b';ctx.font='bold 11px sans-serif';ctx.fillText(m.lab,px+4,a.top+12+(k%2)*13);ctx.restore();});}};
   cdInfChart=new Chart(cv,{
     data:{labels,datasets:[
-      {type:'bar',label:'최초 계약수',data:mon.map(r=>r.stat.n),backgroundColor:'rgba(148,163,184,.35)',yAxisID:'y2',order:3},
+      {type:'bar',label:'계약수',data:mon.map(r=>r.stat.n),backgroundColor:'rgba(148,163,184,.35)',yAxisID:'y2',order:3},
+      {type:'line',label:'계약률',data:mon.map(r=>pc(cdInfCr(r.stat))),borderColor:'#7c3aed',backgroundColor:'#7c3aed',borderWidth:2.5,tension:.25,spanGaps:false,order:0},
       {type:'line',label:'취소율(현재)',data:mon.map(r=>pc(cdInfTot(r.stat))),borderColor:'#4361ee',backgroundColor:'#4361ee',tension:.25,spanGaps:true,order:1},
       {type:'line',label:'예상 최종 취소율',data:mon.map(r=>pc(cdInfEst(r.stat))),borderColor:'#f0920e',backgroundColor:'#f0920e',borderDash:[5,4],tension:.25,spanGaps:true,order:1},
       {type:'line',label:'30일 안 취소율',data:mon.map(r=>pc(cdInfRate(r.stat.N[30].x,r.stat.N[30].m))),borderColor:'#2ec4b6',backgroundColor:'#2ec4b6',tension:.25,spanGaps:true,order:2},
