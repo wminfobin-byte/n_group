@@ -4075,8 +4075,8 @@ async function _doSyncUpload(token,opts){
 
     // 취소율 IDB 데이터 수집 (경량화)
     //  예전 타입 'raw'(고객관리 원본, 지금 코드는 안 씀)는 올리지 않는다 — 신청자관리 열 위치로 자르면 N열=고객전화번호2가 실렸다
-    const cdFiles=keepRemote.has('cd')?null:cdAllFiles.filter(f=>f.type==='attend'||f.type==='app'||f.type==='app-daily'||f.type==='cust'||f.type==='hist-daily'||f.type==='hist-full').map(f=>{
-      if(f.type==='attend') return {type:f.type,fileName:f.fileName,uploadTime:f.uploadTime,data:f.data};
+    const cdFiles=keepRemote.has('cd')?null:cdAllFiles.filter(f=>f.type==='attend'||f.type==='app'||f.type==='app-daily'||f.type==='cust'||f.type==='hist-daily'||f.type==='hist-full'||f.type==='hist-db').map(f=>{
+      if(f.type==='attend'||f.type==='hist-db') return {type:f.type,fileName:f.fileName,uploadTime:f.uploadTime,data:f.data};
       // 신청자/고객관리: 필요 컬럼만 추출
       const cols=f.type==='cust'?[CD_CUST.customerKey,CD_CUST.bkPhone,CD_CUST.bkAccount]
         :[CD_APP.customerKey,CD_APP.manager,CD_APP.applicationDate,CD_APP.classification,CD_APP.gift,CD_APP.returnDate];
@@ -6039,6 +6039,7 @@ function cdUpdateUploadStatus(){
 //  · 고객관리(브레인키) = 같은 폴더의 최신 브레인키_고객_*.xlsx — 같은 스크립트가 1-2 고객관리(초기화·오더일 같은 기간·5000)를
 //    한 달씩 받아(엑셀 15,000건 한도, 넘으면 반으로 나눠) 고객키로 합친 것. 덮어쓰기.
 const CD_AUTO_FROM='2026-01', CD_FULL_DIR='WM취소율 전체기간', CD_FULL_PREFIX='취소율_전체_', CD_CUST_PREFIX='브레인키_고객_';
+const CD_HIST_DB_DIR='과거 분배 (월별 합본)';   // 그 안의 하위 폴더 — 1-2 고객관리 월별 합본(그때 받은 원본). 신규 DB 3열만 저장(hist-db)
 const CD_HIST_DIR='일본어 변곡점 취소율 비교';   // 변곡점 비교 과거 파일 폴더 — 이름에 신청자관리·일마감·누적·고객관리·명단·DB·그룹 등 금지(sp 스캔 오인)
 let cdScanBusy=false;
 function cdParseBuf(buf,type){
@@ -6103,17 +6104,26 @@ async function cdAutoScan(request){
     //    같은 이름이 이미 있으면 건너뛴다(이 PC가 읽은 파일이고 원본 수정시각이 더 새로우면 다시 읽음). 6열만 남겨 저장.
     out.hist=0;
     const hd=await sub(n=>n===CD_HIST_DIR);
-    if(hd){const walk=async(dir,depth)=>{for await(const [n,h] of dir.entries()){
-        if(h.kind==='directory'){if(depth<2)await walk(h,depth+1);continue;}
+    if(hd){const walk=async(dir,depth,dn)=>{for await(const [n,h] of dir.entries()){
+        if(h.kind==='directory'){if(depth<2)await walk(h,depth+1,n);continue;}
         if(h.kind!=='file'||n.startsWith('~$')||!/\.xlsx$/i.test(n))continue;
-        const type=n.startsWith(CD_FULL_PREFIX)?'hist-full':n.startsWith('신청자관리_')?'hist-daily':null;if(type)histTodo.push({type,h});}};
-      await walk(hd,0);}
+        // 「과거 분배 (월별 합본)」 폴더(그 아래 포함) = 1-2 고객관리 → hist-db
+        const type=dn===CD_HIST_DB_DIR?'hist-db':n.startsWith(CD_FULL_PREFIX)?'hist-full':n.startsWith('신청자관리_')?'hist-daily':null;if(type)histTodo.push({type,h});}};
+      const walkDb=async(dir,depth)=>{for await(const [n,h] of dir.entries()){if(h.kind==='directory'){if(depth<1)await walkDb(h,depth+1);continue;}
+        if(h.kind==='file'&&!n.startsWith('~$')&&/\.xlsx$/i.test(n))histTodo.push({type:'hist-db',h});}};
+      for await(const [n,h] of hd.entries()){if(h.kind!=='directory')continue;if(n===CD_HIST_DB_DIR)await walkDb(h,0);else await walk(h,1,n);}
+      for await(const [n,h] of hd.entries())if(h.kind==='file'&&!n.startsWith('~$')&&/\.xlsx$/i.test(n)){
+        const type=n.startsWith(CD_FULL_PREFIX)?'hist-full':n.startsWith('신청자관리_')?'hist-daily':null;if(type)histTodo.push({type,h});}}
     histTodo.sort((a,b)=>a.h.name.localeCompare(b.h.name));
     for(let i=0;i<histTodo.length;i++){const {type,h}=histTodo[i];
       try{const f=await h.getFile();const cur=cdAllFiles.find(x=>x.type===type&&x.fileName===h.name);
         if(cur&&(!cur.mtime||cur.mtime>=f.lastModified))continue;
         msg(`변곡점 비교 과거 파일 읽는 중 ${i+1}/${histTodo.length} · ${h.name}`);
-        const data=cdInfSlim(cdParseBuf(await f.arrayBuffer(),'app'));
+        let data;
+        if(type==='hist-db'){   // 1-2 고객관리 월별 합본 → 신규 DB 3열. 고객관리 파일이 아니면 건너뜀
+          data=cdInfHistDbSlim(spReadAOA(XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array',cellDates:true})));
+          if(!data){out.histBad=(out.histBad||0)+1;console.warn('과거 분배: 1-2 고객관리 형식이 아님',h.name);continue;}
+        }else data=cdInfSlim(cdParseBuf(await f.arrayBuffer(),'app'));
         if(cur){await cdIdbDelete(cur.id);cdAllFiles=cdAllFiles.filter(x=>x.id!==cur.id);}
         await cdAddRecord(type,h.name,data,f.lastModified);out.hist++;
       }catch(e){console.warn('변곡점 과거 파일 읽기 실패',h.name,e);}}
@@ -6125,7 +6135,7 @@ async function cdAutoScan(request){
       const ok=cdGetFilesByType('attend').length>0&&(cdGetFilesByType('app-daily').length>0||cdGetFilesByType('app').length>0);
       if(ok)await cdGenerate();
     }
-    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':'',out.hist?`변곡점 과거 ${out.hist}개`:''].filter(Boolean).join('·')+' 반영':'최신')+' · '+new Date().toTimeString().slice(0,5));
+    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':'',out.hist?`변곡점 과거 ${out.hist}개`:'',out.histBad?`과거 분배 형식 아님 ${out.histBad}개`:''].filter(Boolean).join('·')+' 반영':'최신')+' · '+new Date().toTimeString().slice(0,5));
   }catch(e){console.warn('WM 취소율 공용폴더',e);msg('공용폴더 읽기 실패: '+e.message);}
   finally{cdScanBusy=false;}
 }
@@ -6140,6 +6150,7 @@ function cdRenderFileHistory(){
     {key:'attend',label:'명단 (근태보고)',cls:'attend',policy:'덮어쓰기'},
     {key:'hist-daily',label:'과거 일마감 (변곡점 비교)',cls:'gc',policy:'파일명 기준'},
     {key:'hist-full',label:'과거 전체기간 (변곡점 비교)',cls:'cont',policy:'파일명 기준'},
+    {key:'hist-db',label:'과거 분배 (일본어 취소율 DB)',cls:'db',policy:'파일명 기준'},
   ];
   let html='';
   for(const t of types){const files=cdGetFilesByType(t.key);
@@ -7263,16 +7274,18 @@ function cdInfAround(list,periods,today){
 function cdInfIsoOf(v){if(v instanceof Date)return isNaN(v)?'':cdInfIso(v);const m=String(v==null?'':v).match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
   return m?`${m[1]}-${String(+m[2]).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`:'';}
 // 1-2 고객관리 AOA(과거 분배 월별 합본) → 신규 DB만 [['ck','day','prod'], [고객키, 분배일, 제품], …]. 고객관리 파일이 아니면 null.
-// 신규 = 고객키 중복 제거(먼저 나온 행) → DB정보(P)에 재콜 제외 → 매체(T) 빈값·callback·tv_b 제외 → OB(H) 빈값·군자·관리자 제외. 제품 = 매체로 cdClassifyProduct.
+// 열은 머리글 이름으로 찾는다 — 2024년 파일은 '연령대' 열이 없어 DB정보·매체코드가 한 칸 앞(14·18)이다.
+// 신규 = 고객키 중복 제거(먼저 나온 행) → DB정보에 재콜 제외 → 매체코드 빈값·callback·tv_b 제외 → OB명 빈값·군자·관리자 제외. 제품 = 매체코드로 cdClassifyProduct.
 function cdInfHistDbSlim(aoa){
-  const h=(aoa&&aoa[0])||[];
-  if(!String(h[6]||'').includes('고객키')||!String(h[8]||'').includes('분배'))return null;
+  const H=((aoa&&aoa[0])||[]).map(v=>String(v==null?'':v).replace(/\s/g,''));
+  const ix=n=>H.indexOf(n),K=ix('고객키'),O=ix('OB명'),Dt=ix('분배일'),Di=ix('DB정보'),M=ix('매체코드');
+  if([K,O,Dt,Di,M].some(i=>i<0))return null;
   const T=v=>String(v==null?'':v).trim(),out=[['ck','day','prod']],seen=new Set();
   for(let i=1;i<aoa.length;i++){
-    const r=aoa[i];if(!r)continue;const k=T(r[6]);if(!k||seen.has(k))continue;seen.add(k);
-    const ob=T(r[7]),di=T(r[15]),mc=T(r[19]);
+    const r=aoa[i];if(!r)continue;const k=T(r[K]);if(!k||seen.has(k))continue;seen.add(k);
+    const ob=T(r[O]),di=T(r[Di]),mc=T(r[M]);
     if(di.includes('재콜')||!mc||mc.includes('callback')||mc.includes('tv_b')||!ob||ob.includes('군자')||ob.includes('관리자'))continue;
-    const d=cdInfIsoOf(r[8]);if(!d)continue;
+    const d=cdInfIsoOf(r[Dt]);if(!d)continue;
     out.push([k,d,cdClassifyProduct(mc,'')]);
   }
   return out;
@@ -7473,6 +7486,30 @@ function cdInfAll(){
   if(cdInfCache&&cdInfCache.sig===sig)return cdInfCache.list;
   const list=cdInfContracts([g('hist-daily'),g('app-daily')],[g('hist-full'),g('app')]);
   cdInfCache={sig,list};return list;
+}
+// 공용 원본 db(2025-11~) → 신규 DB 행 [{ck,day:'YYYY-MM-DD',prod}]. 규칙은 cdInfHistDbSlim과 같음(재콜 = rcl>0, IN·callback/tv_b = fl).
+//  OB·매체 사전 값은 사전 코드마다 한 번만 판정. srcFiles 서명으로 캐시.
+let cdInfSrcCache=null,cdInfDbCache=null;
+function cdInfSrcSig(){return (typeof srcFilesByType==='function'?srcFilesByType('db'):[]).map(f=>f.fileName+'|'+f.uploadTime+'|'+f.n).join('/');}
+function cdInfSrcDbRows(){
+  const sig=cdInfSrcSig();if(cdInfSrcCache&&cdInfSrcCache.sig===sig)return cdInfSrcCache.rows;
+  const rows=[],seen=new Set();
+  for(const f of (typeof srcFilesByType==='function'?srcFilesByType('db'):[])){
+    const c=f.cols;if(!c||!c.k||!c.d||!c.ob||!c.mc||!c.rcl||!c.fl)continue;
+    const obOk=c.ob.dict.map(v=>{v=String(v||'').trim();return !!v&&!v.includes('군자')&&!v.includes('관리자');});
+    const pr=c.mc.dict.map(v=>cdClassifyProduct(String(v||'').trim(),''));
+    for(let i=0;i<f.n;i++){const k=c.k[i];if(!k||seen.has(k))continue;seen.add(k);
+      if(c.rcl[i]>0||c.fl[i]||!obOk[c.ob.codes[i]]||!c.d[i])continue;
+      rows.push({ck:k,day:srcDay(c.d[i]),prod:pr[c.mc.codes[i]]});}
+  }
+  cdInfSrcCache={sig,rows};return rows;
+}
+// 일본어 취소율 탭의 DB 전체 = 과거 분배(hist-db) + 공용 원본(공용 원본 첫 분배일부터)
+function cdInfDbAll(){
+  const hist=cdAllFiles.filter(f=>f.type==='hist-db');
+  const sig=hist.map(f=>f.fileName+'|'+f.uploadTime).sort().join('/')+'#'+cdInfSrcSig();
+  if(cdInfDbCache&&cdInfDbCache.sig===sig)return cdInfDbCache.rows;
+  const rows=cdInfDbRows(hist,cdInfSrcDbRows());cdInfDbCache={sig,rows};return rows;
 }
 const CD_INF_MARK='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
 function cdInfMarkOf(i){return i<0?'':(CD_INF_MARK[i]||`(${i+1})`);}

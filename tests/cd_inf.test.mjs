@@ -118,7 +118,7 @@ test('기간 전후 같은 기간: 기간 길이만큼 바로 앞·뒤, 뒤는 �
 
 // ── DB 붙이기 (2026-12-15) ──
 const dbr = (k, ob, d, di, mc) => { const r = []; r[6] = k; r[7] = ob; r[8] = d; r[9] = d; r[15] = di; r[19] = mc; return r; };
-const HDR = (() => { const h = []; h[6] = '고객키'; h[8] = '분배일자'; return h; })();
+const HDR = (() => { const h = []; h[6] = '고객키'; h[7] = 'OB명'; h[8] = '분배일'; h[15] = 'DB정보'; h[19] = '매체코드'; return h; })();
 test('과거 합본 슬림: 신규 DB만, 제품 붙임, 다른 파일은 null', () => {
   const out = C.cdInfHistDbSlim([HDR,
     dbr('A', '(R_강동)김', '2024-08-01', '', 'rental_M_x_Japer24'),
@@ -156,4 +156,10 @@ test('stat db=0 / 예상 취소는 DB 단위를 건너뜀', () => {
   assert.equal(C.cdInfStat([], D('2025-01-01')).db, 0);
   const u = [{ k: 'd', day: D('2024-01-01') }];
   C.cdInfEstimate(u, D('2025-01-01')); assert.equal(C.cdInfStat(u, D('2025-01-01')).est, 0);
+});
+test('과거 합본 슬림: 연령대 열이 없는 옛 형식(DB정보 14·매체코드 18)도 머리글로 찾는다', () => {
+  const h = []; h[6] = '고객키'; h[7] = 'OB명'; h[8] = '분배일'; h[14] = 'DB 정보'; h[18] = '매체코드';
+  const r = (k, di, mc) => { const x = []; x[6] = k; x[7] = '(R_강동)김'; x[8] = '2024-07-01 15:00:00'; x[14] = di; x[18] = mc; x[19] = ''; return x; };
+  const out = C.cdInfHistDbSlim([h, r('A', '', 'rental_M_x_Japer24'), r('B', '(부재재콜)', 'rental_M_x_Japer24'), r('C', '렌탈_IN', '')]);
+  assert.deepEqual(JSON.parse(JSON.stringify(out.slice(1))), [['A', '2024-07-01', '일본어']]);
 });
