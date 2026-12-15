@@ -15,7 +15,7 @@ assert.ok(a > 0 && b > a, 'CD-INF-CORE 블록 없음');
 export const code = ['const CD_APP=' + grab('const CD_APP=').slice('const CD_APP='.length) + ';',
   grab('function str('), grab('function parseDate('), grab('function cdClassifyProduct('), html.slice(a, b)].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfAround,cdInfEstimate,cdClassifyProduct,cdInfDay,cdInfIso,cdInfHistDbSlim,cdInfDbRows,cdInfUnits};', ctx);
+vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfAround,cdInfEstimate,cdClassifyProduct,cdInfDay,cdInfIso,cdInfHistDbSlim,cdInfDbRows,cdInfUnits,cdInfPackDb,cdInfHistRows};', ctx);
 const { C } = ctx;
 const row = (k, app, cls, rt) => { const r = []; r[3] = k; r[13] = '코디'; r[15] = app; r[16] = cls || 'japer24'; r[22] = ''; r[42] = rt || ''; return r; };
 const file = (rows, t, name) => ({ uploadTime: t || 1, fileName: name || 'f', data: [[], ...rows] });
@@ -129,14 +129,18 @@ test('과거 합본 슬림: 신규 DB만, 제품 붙임, 다른 파일은 null',
     dbr('F', '', '2024-08-01', '', 'rental_M_x_Japer24'),
     dbr('G', '(R_강동)김', '2024-08-02', '', 'rental_O_x_TW25'),
     dbr('A', '(R_강동)김', '2024-08-03', '', 'rental_M_x_Japer24')]);
-  assert.deepEqual(JSON.parse(JSON.stringify(out.slice(1))), [['A', '2024-08-01', '일본어'], ['G', '2024-08-02', '더위크']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.cdInfHistRows(out))), [['A', '2024-08-01', '일본어'], ['G', '2024-08-02', '더위크']]);
   assert.equal(C.cdInfHistDbSlim([['x'], ['y']]), null);
+  // 저장 형식 = 행 배열이 아니라 열 3개(고객키·일련번호·제품 번호) — 메모리
+  assert.ok(!Array.isArray(out) && Array.isArray(out.ck) && typeof out.d[0] === 'number' && typeof out.p[0] === 'number');
 });
 test('DB 합치기: 과거는 공용 원본 첫 분배일 전만, 고객키 중복은 공용 원본', () => {
-  const hist = [{ fileName: 'h', data: [['ck', 'day', 'prod'], ['A', '2025-10-31', '일본어'], ['B', '2025-11-01', '일본어'], ['C', '2025-11-02', '일본어']] }];
-  const rows = C.cdInfDbRows(hist, [{ ck: 'A', day: '2025-11-01', prod: '일본어' }, { ck: 'D', day: '2025-11-01', prod: '일본어' }]);
+  const hist = [{ fileName: 'h', data: C.cdInfPackDb([['A', '2025-10-31', '일본어'], ['B', '2025-11-01', '일본어'], ['C', '2025-11-02', '일본어'], ['E', '2025-10-30', '더위크']]) }];
+  const src = { ck: ['A', 'D', 'F'], day: ['2025-11-01', '2025-11-01', '2025-11-02'], prod: ['일본어', '일본어', '더위크'] };
+  const rows = C.cdInfDbRows(hist, src, '일본어');
   assert.deepEqual([...rows.map(r => r.ck + C.cdInfIso(r.day))].sort(), ['A2025-11-01', 'D2025-11-01']);
-  assert.equal(C.cdInfDbRows(hist, []).length, 3);   // 공용 원본이 없으면 과거 전부
+  assert.equal(C.cdInfDbRows(hist, { ck: [], day: [], prod: [] }, '일본어').length, 3);   // 공용 원본이 없으면 과거 전부
+  assert.deepEqual([...C.cdInfDbRows(hist, src, '더위크').map(r => r.ck)].sort(), ['E', 'F']);   // 그 제품만
 });
 test('분배 기준: 계약은 DB 분배일로 묶이고 나이는 신청일 / 발생 기준: 신청일', () => {
   const db = [{ ck: 'A', day: D('2025-01-05'), prod: '일본어' }, { ck: 'B', day: D('2025-01-06'), prod: '일본어' }];
@@ -161,5 +165,5 @@ test('과거 합본 슬림: 연령대 열이 없는 옛 형식(DB정보 14·매�
   const h = []; h[6] = '고객키'; h[7] = 'OB명'; h[8] = '분배일'; h[14] = 'DB 정보'; h[18] = '매체코드';
   const r = (k, di, mc) => { const x = []; x[6] = k; x[7] = '(R_강동)김'; x[8] = '2024-07-01 15:00:00'; x[14] = di; x[18] = mc; x[19] = ''; return x; };
   const out = C.cdInfHistDbSlim([h, r('A', '', 'rental_M_x_Japer24'), r('B', '(부재재콜)', 'rental_M_x_Japer24'), r('C', '렌탈_IN', '')]);
-  assert.deepEqual(JSON.parse(JSON.stringify(out.slice(1))), [['A', '2024-07-01', '일본어']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(C.cdInfHistRows(out))), [['A', '2024-07-01', '일본어']]);
 });

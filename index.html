@@ -6040,7 +6040,8 @@ function cdUpdateUploadStatus(){
 //    한 달씩 받아(엑셀 15,000건 한도, 넘으면 반으로 나눠) 고객키로 합친 것. 덮어쓰기.
 const CD_AUTO_FROM='2026-01', CD_FULL_DIR='WM취소율 전체기간', CD_FULL_PREFIX='취소율_전체_', CD_CUST_PREFIX='브레인키_고객_';
 const CD_HIST_DB_DIR='과거 분배 (월별 합본)';   // 그 안의 하위 폴더 — 1-2 고객관리 월별 합본(그때 받은 원본). 신규 DB 3열만 저장(hist-db)
-const CD_HIST_DIR='일본어 변곡점 취소율 비교';   // 변곡점 비교 과거 파일 폴더 — 이름에 신청자관리·일마감·누적·고객관리·명단·DB·그룹 등 금지(sp 스캔 오인)
+const CD_HIST_DIR='일본어 변곡점 취소율 비교';
+const CD_HIST_BAD_KEY='cd_hist_bad';   // 이 PC에서 형식이 아니거나 못 읽은 과거 파일 'type|이름|수정시각' — 다시 읽지 않음(이 PC 전용, 동기화 안 함)   // 변곡점 비교 과거 파일 폴더 — 이름에 신청자관리·일마감·누적·고객관리·명단·DB·그룹 등 금지(sp 스캔 오인)
 let cdScanBusy=false;
 function cdParseBuf(buf,type){
   const wb=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:true});
@@ -6115,18 +6116,25 @@ async function cdAutoScan(request){
       for await(const [n,h] of hd.entries())if(h.kind==='file'&&!n.startsWith('~$')&&/\.xlsx$/i.test(n)){
         const type=n.startsWith(CD_FULL_PREFIX)?'hist-full':n.startsWith('신청자관리_')?'hist-daily':null;if(type)histTodo.push({type,h});}}
     histTodo.sort((a,b)=>a.h.name.localeCompare(b.h.name));
+    let badSeen;try{badSeen=new Set(JSON.parse(localStorage.getItem(CD_HIST_BAD_KEY)||'[]'));}catch(e){badSeen=new Set();}
+    const badNow=[];
     for(let i=0;i<histTodo.length;i++){const {type,h}=histTodo[i];
       try{const f=await h.getFile();const cur=cdAllFiles.find(x=>x.type===type&&x.fileName===h.name);
         if(cur&&(!cur.mtime||cur.mtime>=f.lastModified))continue;
+        const bk=`${type}|${h.name}|${f.lastModified}`;
+        if(badSeen.has(bk)){out.histBad=(out.histBad||0)+1;continue;}   // 형식이 아니거나 못 읽은 파일 — 파일이 바뀌기 전엔 다시 읽지 않는다
         msg(`변곡점 비교 과거 파일 읽는 중 ${i+1}/${histTodo.length} · ${h.name}`);
         let data;
-        if(type==='hist-db'){   // 1-2 고객관리 월별 합본 → 신규 DB 3열. 고객관리 파일이 아니면 건너뜀
-          data=cdInfHistDbSlim(spReadAOA(XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array',cellDates:true})));
-          if(!data){out.histBad=(out.histBad||0)+1;console.warn('과거 분배: 1-2 고객관리 형식이 아님',h.name);continue;}
-        }else data=cdInfSlim(cdParseBuf(await f.arrayBuffer(),'app'));
+        try{
+          if(type==='hist-db')   // 1-2 고객관리 월별 합본 → 신규 DB 3열. 고객관리 파일이 아니면 null
+            data=cdInfHistDbSlim(spReadAOA(XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array',cellDates:true})));
+          else data=cdInfSlim(cdParseBuf(await f.arrayBuffer(),'app'));
+        }catch(e){console.warn('변곡점 과거 파일 읽기 실패',h.name,e);data=null;}
+        if(!data){badSeen.add(bk);badNow.push(bk);out.histBad=(out.histBad||0)+1;console.warn('과거 파일 형식이 아니거나 읽지 못함',h.name);continue;}
         if(cur){await cdIdbDelete(cur.id);cdAllFiles=cdAllFiles.filter(x=>x.id!==cur.id);}
         await cdAddRecord(type,h.name,data,f.lastModified);out.hist++;
       }catch(e){console.warn('변곡점 과거 파일 읽기 실패',h.name,e);}}
+    if(badNow.length)try{localStorage.setItem(CD_HIST_BAD_KEY,JSON.stringify([...badSeen].slice(-200)));}catch(e){}
     if((out.hist||out.daily||out.full)&&currentPage==='cancel-inflect')try{cdRenderInflect();}catch(e){}
     const changed=out.daily||out.attend||out.full||out.cust||out.hist;
     cdUpdateStatusDots();
@@ -6135,7 +6143,8 @@ async function cdAutoScan(request){
       const ok=cdGetFilesByType('attend').length>0&&(cdGetFilesByType('app-daily').length>0||cdGetFilesByType('app').length>0);
       if(ok)await cdGenerate();
     }
-    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':'',out.hist?`변곡점 과거 ${out.hist}개`:'',out.histBad?`과거 분배 형식 아님 ${out.histBad}개`:''].filter(Boolean).join('·')+' 반영':'최신')+' · '+new Date().toTimeString().slice(0,5));
+    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':'',out.hist?`변곡점 과거 ${out.hist}개`:''].filter(Boolean).join('·')+' 반영':'최신')+
+      (out.histBad?` · 변곡점 과거 파일 중 형식이 아니거나 못 읽은 ${out.histBad}개 건너뜀`:'')+' · '+new Date().toTimeString().slice(0,5));
   }catch(e){console.warn('WM 취소율 공용폴더',e);msg('공용폴더 읽기 실패: '+e.message);}
   finally{cdScanBusy=false;}
 }
@@ -7288,19 +7297,32 @@ function cdInfHistDbSlim(aoa){
     const d=cdInfIsoOf(r[Dt]);if(!d)continue;
     out.push([k,d,cdClassifyProduct(mc,'')]);
   }
-  return out;
+  return cdInfPackDb(out.slice(1));
 }
-// 과거 합본(histFiles: {fileName,data} — 위 형식) + 공용 원본 행(srcRows: {ck,day:'YYYY-MM-DD',prod}) → [{ck,day:Date,prod}]
+// 과거 분배 저장 형식 — 행마다 배열을 두면 73만 행에 힙 160MB가 넘어(실측) 열 3개로 둔다:
+//  {v:1, ck:[고객키], d:[분배일 일련번호(UTC 일수)], p:[제품 번호], pl:[제품 이름]}. JSON·IDB 그대로 저장·동기화된다.
+function cdInfDayNum(iso){return Math.round(Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10))/864e5);}
+const _cdInfNumIso=new Map();
+function cdInfNumIso(n){let s=_cdInfNumIso.get(n);if(s===undefined){s=new Date(n*864e5).toISOString().slice(0,10);_cdInfNumIso.set(n,s);}return s;}
+function cdInfPackDb(rows){
+  const o={v:1,ck:[],d:[],p:[],pl:[]},pi=new Map();
+  for(const [k,iso,pr] of rows){let i=pi.get(pr);if(i===undefined){i=o.pl.length;o.pl.push(pr);pi.set(pr,i);}o.ck.push(k);o.d.push(cdInfDayNum(iso));o.p.push(i);}
+  return o;
+}
+function cdInfHistRows(o){const out=[];if(!o||!Array.isArray(o.ck))return out;for(let i=0;i<o.ck.length;i++)out.push([o.ck[i],cdInfNumIso(o.d[i]),o.pl[o.p[i]]]);return out;}
+// 과거 합본(histFiles: {fileName,data} — cdInfPackDb 형식) + 공용 원본(src: 열 {ck:[],day:['YYYY-MM-DD'],prod:[]}) → 그 제품(prod)의 [{ck,day:Date,prod}]
 // 과거 행은 공용 원본 첫 분배일보다 앞만 쓴다. 고객키가 겹치면 공용 원본이 이긴다(과거끼리는 파일명 순으로 먼저 나온 것).
-function cdInfDbRows(histFiles,srcRows){
+// 겹침 판정은 제품과 무관하게 하고, 결과만 그 제품으로 거른다(메모리 — 전 제품 객체를 만들지 않는다).
+function cdInfDbRows(histFiles,src,prod){
   const toDay=iso=>new Date(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10));
-  let min='';for(const r of srcRows)if(r.day&&(!min||r.day<min))min=r.day;
-  const m=new Map();
-  for(const r of srcRows)if(r.ck&&r.day)m.set(r.ck,{ck:r.ck,day:r.day,prod:r.prod});
+  let min='';for(const d of src.day)if(d&&(!min||d<min))min=d;
+  const minN=min?cdInfDayNum(min):Infinity,out=[],seen=new Set(src.ck);
+  for(let i=0;i<src.ck.length;i++)if(src.prod[i]===prod&&src.day[i])out.push({ck:src.ck[i],day:toDay(src.day[i]),prod});
   const hs=[...histFiles].sort((a,b)=>String(a.fileName).localeCompare(String(b.fileName)));
-  for(const f of hs){const d=f.data||[];for(let i=1;i<d.length;i++){const r=d[i];if(!r||!r[0]||!r[1])continue;
-    if(min&&r[1]>=min)continue;if(m.has(r[0]))continue;m.set(r[0],{ck:r[0],day:r[1],prod:r[2]});}}
-  return [...m.values()].map(r=>({ck:r.ck,day:toDay(r.day),prod:r.prod}));
+  for(const f of hs){const o=f.data;if(!o||!Array.isArray(o.ck))continue;const pi=o.pl.indexOf(prod);
+    for(let i=0;i<o.ck.length;i++){const k=o.ck[i];if(!k||o.d[i]>=minN||seen.has(k))continue;seen.add(k);
+      if(o.p[i]===pi)out.push({ck:k,day:toDay(cdInfNumIso(o.d[i])),prod});}}
+  return out;
 }
 // 단위 목록 — DB 단위 {k:'d',day:분배일} + 계약 단위(계약 복사본 + aday:신청일).
 // basis 'dist'(분배 기준): 그 제품 DB에 고객키로 붙은 계약만, day = 붙은 DB 분배일. 안 붙은 그 제품 계약 수 = orphan.
@@ -7320,10 +7342,11 @@ function cdInfUnits(dbRows,contracts,prod,basis){
 let cdInfBasis=localStorage.getItem('cd_inf_basis')==='occ'?'occ':'dist',cdInfImmCut=null;
 function cdInfSetBasis(v){cdInfBasis=v==='occ'?'occ':'dist';localStorage.setItem('cd_inf_basis',cdInfBasis);cdRenderInflect();}
 // 분배 기준 * — 기간 끝이 DB 마지막 분배일 −14일보다 뒤면 아직 계약이 더 붙을 수 있다
+function cdInfDayWord(){return cdInfBasis==='dist'?'분배일':'신청일';}   // 지금 기준에서 기간을 자르는 날짜
 function cdInfImm(endIso){return !!cdInfImmCut&&!!endIso&&endIso>cdInfImmCut;}
 // 지금 제품·기준의 단위 목록(DB + 계약). 예상 취소까지 단다.
 function cdInfList(today){
-  const U=cdInfUnits(cdInfDbAll(),cdInfAll(),cdInfProduct,cdInfBasis);
+  const U=cdInfUnits(cdInfDbAll(cdInfProduct),cdInfAll(),cdInfProduct,cdInfBasis);
   cdInfEstimate(U.units,today);
   cdInfImmCut=cdInfBasis==='dist'&&U.dbMax?cdInfIso(new Date(new Date(U.dbMax+'T00:00:00').getTime()-14*864e5)):null;
   return U;
@@ -7407,7 +7430,7 @@ function cdInfRenderPeriods(list,today){
       `<td style="white-space:nowrap"><button class="cd-quick-btn" style="padding:2px 8px" onclick="cdInfPdMove(${i},-1)"${i?'':' disabled'}>▲</button><button class="cd-quick-btn" style="padding:2px 8px" onclick="cdInfPdMove(${i},1)"${i<pl.length-1?'':' disabled'}>▼</button><button class="cd-quick-btn" style="padding:2px 8px" onclick="cdInfPdDel(${i})">삭제</button></td></tr>`;});
   if(!pl.length)et+=`<tr><td colspan="5" style="color:#94a3b8;padding:14px">아직 기간이 없습니다. [+ 기간 추가]로 넣으세요.</td></tr>`;
   et+=`</tbody></table><div class="cd-bk-ctl" style="margin-top:8px"><button class="cd-quick-btn" onclick="cdInfPdAdd()">+ 기간 추가</button><button class="cd-quick-btn" onclick="cdInfPdFromEvents()">변곡점 구간 가져오기</button>`+
-    (pl.length?`<button class="cd-quick-btn" onclick="cdInfPdClear()">모두 지우기</button>`:'')+`<span>신청일 기준, 시작·종료일 포함. 기간끼리 겹쳐도 됩니다. 제품마다 따로 저장되고 동기화됩니다.</span></div>`;
+    (pl.length?`<button class="cd-quick-btn" onclick="cdInfPdClear()">모두 지우기</button>`:'')+`<span>${cdInfDayWord()} 기준(위 [계약 기준] 토글), 시작·종료일 포함. 기간끼리 겹쳐도 됩니다. 제품마다 따로 저장되고 동기화됩니다.</span></div>`;
   document.getElementById('cdInfPdEdit').innerHTML=et;
   const box=document.getElementById('cdInfPd');
   if(!pl.length){box.innerHTML='<div class="cd-bk-cap">기간을 추가하면 여기에 표가 나옵니다.</div>';cdInfRenderPdChart([]);return;}
@@ -7419,7 +7442,7 @@ function cdInfRenderPeriods(list,today){
     if(r.bad){t+=`<tr>${nm}<td>${esc(r.s)||'?'} ~ ${esc(r.e)||'?'}</td><td colspan="${cdInfW()+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
     t+=`<tr>${nm}<td style="white-space:nowrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat,cdInfImm(r.e))}</tr>`;});
   t+='</tbody></table>';
-  if(rs.some(r=>r.cut))t+=`<div class="cd-bk-cap" style="margin-top:6px">* 종료일이 데이터 마지막 신청일보다 뒤라 마지막 신청일까지만 들어 있습니다(일수·일평균도 그 기준).</div>`;
+  if(rs.some(r=>r.cut))t+=`<div class="cd-bk-cap" style="margin-top:6px">* 종료일이 데이터 마지막 ${cdInfDayWord()}보다 뒤라 마지막 ${cdInfDayWord()}까지만 들어 있습니다(일수·일평균도 그 기준).</div>`;
   const ok=rs.filter(r=>!r.bad);
   if(ok.length>1){
     t+=`<div class="cd-bk-ctl" style="margin-top:14px">증감 기준 <select onchange="cdInfSetPdBase(this.value)"><option value="prev"${cdInfPdBase==='prev'?' selected':''}>바로 위 기간 대비</option><option value="first"${cdInfPdBase==='first'?' selected':''}>첫 기간 대비</option></select></div>`;
@@ -7452,7 +7475,7 @@ function cdInfRenderPdAround(list,pl,today){
     t+=dRow('기간−전',r.before,r.cur)+dRow('후−기간',r.cur,r.after);
   });
   t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">전 = 기간과 같은 일수의 바로 앞, 후 = 바로 뒤. 빨강 = 취소율 상승·계약률 하락, 초록 = 반대.'+
-    (rs.some(r=>r.cut)?' * 데이터 마지막 신청일까지라 \'후\'가 기간보다 짧습니다.':'')+' 최근 구간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
+    (rs.some(r=>r.cut)?` * 데이터 마지막 ${cdInfDayWord()}까지라 '후'가 기간보다 짧습니다.`:'')+' 최근 구간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   box.innerHTML=t;
 }
 // 섹션 캡쳐 — 버튼이 든 .table-section을 PNG로. 표가 화면보다 넓으면 표 폭으로 넓혀 잘리지 않게(pvCapture 방식),
@@ -7503,23 +7526,23 @@ let cdInfSrcCache=null,cdInfDbCache=null;
 function cdInfSrcSig(){return (typeof srcFilesByType==='function'?srcFilesByType('db'):[]).map(f=>f.fileName+'|'+f.uploadTime+'|'+f.n).join('/');}
 function cdInfSrcDbRows(){
   const sig=cdInfSrcSig();if(cdInfSrcCache&&cdInfSrcCache.sig===sig)return cdInfSrcCache.rows;
-  const rows=[],seen=new Set();
+  const rows={ck:[],day:[],prod:[]},seen=new Set();
   for(const f of (typeof srcFilesByType==='function'?srcFilesByType('db'):[])){
     const c=f.cols;if(!c||!c.k||!c.d||!c.ob||!c.mc||!c.rcl||!c.fl)continue;
     const obOk=c.ob.dict.map(v=>{v=String(v||'').trim();return !!v&&!v.includes('군자')&&!v.includes('관리자');});
     const pr=c.mc.dict.map(v=>cdClassifyProduct(String(v||'').trim(),''));
     for(let i=0;i<f.n;i++){const k=c.k[i];if(!k||seen.has(k))continue;seen.add(k);
       if(c.rcl[i]>0||c.fl[i]||!obOk[c.ob.codes[i]]||!c.d[i])continue;
-      rows.push({ck:k,day:srcDay(c.d[i]),prod:pr[c.mc.codes[i]]});}
+      rows.ck.push(k);rows.day.push(srcDay(c.d[i]));rows.prod.push(pr[c.mc.codes[i]]);}
   }
   cdInfSrcCache={sig,rows};return rows;
 }
-// 일본어 취소율 탭의 DB 전체 = 과거 분배(hist-db) + 공용 원본(공용 원본 첫 분배일부터)
-function cdInfDbAll(){
+// 일본어 취소율 탭의 그 제품 DB = 과거 분배(hist-db) + 공용 원본(공용 원본 첫 분배일부터). 제품마다 따로 캐시(지금 제품 1개만 보관).
+function cdInfDbAll(prod){
   const hist=cdAllFiles.filter(f=>f.type==='hist-db');
-  const sig=hist.map(f=>f.fileName+'|'+f.uploadTime).sort().join('/')+'#'+cdInfSrcSig();
+  const sig=prod+'#'+hist.map(f=>f.fileName+'|'+f.uploadTime).sort().join('/')+'#'+cdInfSrcSig();
   if(cdInfDbCache&&cdInfDbCache.sig===sig)return cdInfDbCache.rows;
-  const rows=cdInfDbRows(hist,cdInfSrcDbRows());cdInfDbCache={sig,rows};return rows;
+  const rows=cdInfDbRows(hist,cdInfSrcDbRows(),prod);cdInfDbCache={sig,rows};return rows;
 }
 const CD_INF_MARK='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
 function cdInfMarkOf(i){return i<0?'':(CD_INF_MARK[i]||`(${i+1})`);}
@@ -7583,11 +7606,12 @@ function cdRenderInflect(){
   if(!nHdb)warns.push(`과거 분배(DB) 파일이 없습니다 — 공용폴더 「일본어 변곡점 취소율 비교/${CD_HIST_DB_DIR}」를 읽으려면 [공용폴더 새로고침]을 누르세요.`);
   if(!nSrcDb)warns.push('2025-11 이후 DB(공용 원본 1-2 고객관리 DB수)가 이 PC에 없습니다 — 그 기간 DB수가 비어 보입니다.');
   if(cdInfBasis==='dist'&&U.orphan)warns.push(`DB에 붙지 않은 계약 ${U.orphan.toLocaleString()}건(IN·재콜·군자·DB 파일이 없는 기간 등)은 분배 기준에서 빠집니다. [발생 기준]에서는 모두 셉니다.`);
-  {const dbM=new Set(cdInfDbAll().filter(r=>r.prod===cdInfProduct).map(r=>cdInfIso(r.day).slice(0,7))),ctM=new Set();
-    for(const c of all)if(c.productType===cdInfProduct&&c.day)ctM.add(cdInfIso(c.day).slice(0,7));
-    const miss=[...ctM].filter(m=>!dbM.has(m)).sort();
+  {const dbM=new Set();for(const r of cdInfDbAll(cdInfProduct))dbM.add(r.day.getFullYear()*100+r.day.getMonth()+1);
+    const ctM=new Set(),ym=n=>`${Math.floor(n/100)}-${String(n%100).padStart(2,'0')}`;
+    for(const c of all)if(c.productType===cdInfProduct&&c.day)ctM.add(c.day.getFullYear()*100+c.day.getMonth()+1);
+    const miss=[...ctM].filter(m=>!dbM.has(m)).sort((a,b)=>a-b).map(ym);
     if(miss.length)warns.push(`계약은 있는데 DB가 없는 달: ${miss.join(', ')} — 그 달 DB수·계약률은 '-'(분배 기준이면 계약도 빠짐).`);}
-  if(cdInfSub!=='pd'&&evS.length&&min&&evS[0].d<=min)warns.push(`첫 변곡점(${evS[0].d})이 데이터 첫 신청일(${min})보다 빠르거나 같아 그 이전 구간이 없습니다.`);
+  if(cdInfSub!=='pd'&&evS.length&&min&&evS[0].d<=min)warns.push(`첫 변곡점(${evS[0].d})이 데이터 첫 ${cdInfDayWord()}(${min})보다 빠르거나 같아 그 이전 구간이 없습니다.`);
   document.getElementById('cdInfWarn').innerHTML=warns.map(w=>`<div class="cd-bk-warn">${w}</div>`).join('');
   if(cdInfSub==='pd'){cdInfRenderPeriods(list,today);return;}
   // 변곡점 편집
@@ -7628,8 +7652,8 @@ function cdRenderInflect(){
     bt+=`<tr class="cdinf-drow"><td>증감</td><td></td>${a?cdInfDeltaCells(b,a):`<td colspan="${cdInfW()}"></td>`}</tr>`;
   });
   bt+=`</tbody></table>`;
-  if(wins.some(w=>w.cut))bt+=`<div class="cd-bk-cap" style="margin-top:6px">* 데이터 마지막 신청일(${max})까지라 '후' 기간이 ${cdInfWin}일보다 짧습니다.</div>`;
-  if(wins.some(w=>w.bS<min))bt+=`<div class="cd-bk-cap">데이터 첫 신청일(${min}) 이전은 없어 '전' 기간이 그만큼 비어 있을 수 있습니다.</div>`;
+  if(wins.some(w=>w.cut))bt+=`<div class="cd-bk-cap" style="margin-top:6px">* 데이터 마지막 ${cdInfDayWord()}(${max})까지라 '후' 기간이 ${cdInfWin}일보다 짧습니다.</div>`;
+  if(wins.some(w=>w.bS<min))bt+=`<div class="cd-bk-cap">데이터 첫 ${cdInfDayWord()}(${min}) 이전은 없어 '전' 기간이 그만큼 비어 있을 수 있습니다.</div>`;
   document.getElementById('cdInfBA').innerHTML=bt;
   // 월별
   const mon=cdInfMonthly(list,today);
