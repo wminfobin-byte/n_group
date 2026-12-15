@@ -15,7 +15,7 @@ assert.ok(a > 0 && b > a, 'CD-INF-CORE 블록 없음');
 export const code = ['const CD_APP=' + grab('const CD_APP=').slice('const CD_APP='.length) + ';',
   grab('function str('), grab('function parseDate('), grab('function cdClassifyProduct('), html.slice(a, b)].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
+vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
 const { C } = ctx;
 const row = (k, app, cls, rt) => { const r = []; r[3] = k; r[13] = '코디'; r[15] = app; r[16] = cls || 'japer24'; r[22] = ''; r[42] = rt || ''; return r; };
 const file = (rows, t, name) => ({ uploadTime: t || 1, fileName: name || 'f', data: [[], ...rows] });
@@ -57,6 +57,7 @@ test('N일 안 취소율: 신청 후 N일 지난 계약만 모수, 배송전취�
   ];
   const s = C.cdInfStat(L, today);
   assert.equal(s.n, 5); assert.equal(s.px, 1); assert.equal(s.cx, 2);
+  assert.deepEqual({ ...s.N[7] }, { m: 5, x: 1 });    // 2/20 계약도 7일 지남, 10일 취소는 밖 → 배송전만
   assert.deepEqual({ ...s.N[14] }, { m: 4, x: 2 });
   assert.deepEqual({ ...s.N[30] }, { m: 4, x: 2 });
   assert.deepEqual({ ...s.N[60] }, { m: 0, x: 0 });   // 1/1 → 3/1 = 59일
@@ -78,4 +79,25 @@ test('전후 같은 기간: 직전 W일 vs 당일부터 W일', () => {
   const [w] = C.cdInfWindows(L, [{ d: '2025-02-01', t: '' }], 30, today);
   assert.equal(w.bS, '2025-01-02'); assert.equal(w.bE, '2025-01-31'); assert.equal(w.before.n, 2);
   assert.equal(w.aS, '2025-02-01'); assert.equal(w.aE, '2025-03-02'); assert.equal(w.after.n, 2);
+});
+
+test('직접 정한 기간: 양끝 포함, 겹쳐도 각자, 잘못된 날짜·데이터 끝 넘김 표시', () => {
+  const today = D('2025-06-01');
+  const L = [
+    { day: D('2025-01-01'), status: '유지', cancelDays: null },
+    { day: D('2025-01-31'), status: '취소', cancelDays: 5 },
+    { day: D('2025-02-01'), status: '배송전취소', cancelDays: null },
+    { day: D('2025-03-10'), status: '유지', cancelDays: null },
+  ];
+  const R = C.cdInfPeriods(L, [
+    { s: '2025-01-01', e: '2025-01-31', t: '1월' },
+    { s: '2025-01-15', e: '2025-02-15', t: '겹침' },
+    { s: '2025-03-01', e: '2025-03-31', t: '끝 넘김' },
+    { s: '2025-02-10', e: '2025-02-01', t: '거꾸로' },
+    { s: '', e: '2025-02-01', t: '빈칸' },
+  ], today);
+  assert.deepEqual(R.map(r => r.bad ? 'bad' : r.stat.n), [2, 2, 1, 'bad', 'bad']);
+  assert.equal(R[0].stat.cx, 1); assert.equal(R[1].stat.px, 1);
+  assert.equal(R[0].days, 31); assert.equal(R[0].cut, false);
+  assert.equal(R[2].cut, true); assert.equal(R[2].days, 10);   // 3/1~3/10(데이터 마지막 신청일)
 });
