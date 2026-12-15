@@ -1693,13 +1693,13 @@ tr.vc-left:hover{opacity:.75}
       <div id="cdInfWarn"></div>
     <div id="cdInfViewEv">
       <div class="table-section"><h3>변곡점</h3><div id="cdInfEvents"></div></div>
-      <div class="table-section"><h3>구간별 취소율 <span class="table-sub">변곡점 사이 구간</span></h3><div class="cd-wide-table" id="cdInfSeg"></div></div>
-      <div class="table-section"><h3>변곡점 전후 같은 기간 비교</h3><div class="cd-wide-table" id="cdInfBA"></div></div>
-      <div class="table-section"><h3>월별 추이</h3><div style="height:300px;margin-bottom:12px"><canvas id="cdInfChartCv"></canvas></div><div class="cd-wide-table" id="cdInfMonthly"></div></div>
+      <div class="table-section"><h3>구간별 취소율 <span class="table-sub">변곡점 사이 구간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div class="cd-wide-table" id="cdInfSeg"></div></div>
+      <div class="table-section"><h3>변곡점 전후 같은 기간 비교<button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div class="cd-wide-table" id="cdInfBA"></div></div>
+      <div class="table-section"><h3>월별 추이<button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div style="height:300px;margin-bottom:12px"><canvas id="cdInfChartCv"></canvas></div><div class="cd-wide-table" id="cdInfMonthly"></div></div>
     </div>
     <div id="cdInfViewPd" class="hidden">
       <div class="table-section"><h3>비교할 기간</h3><div id="cdInfPdEdit"></div></div>
-      <div class="table-section"><h3>기간별 취소율 <span class="table-sub">직접 정한 기간</span></h3><div class="cd-wide-table" id="cdInfPd"></div></div>
+      <div class="table-section"><h3>기간별 취소율 <span class="table-sub">직접 정한 기간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div class="cd-wide-table" id="cdInfPd"></div></div>
     </div>
   </div>
 </div>
@@ -7283,7 +7283,7 @@ function cdInfSetPdBase(v){cdInfPdBase=v==='first'?'first':'prev';cdRenderInflec
 function cdInfRenderPeriods(list,today){
   const pl=cdInfPeriodList(cdInfProduct);
   const esc=v=>String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
-  let et=`<table class="cd-bk-tbl" style="max-width:980px"><thead><tr><th style="width:44px">#</th><th style="width:150px">시작일</th><th style="width:150px">종료일</th><th>이름</th><th style="width:150px"></th></tr></thead><tbody>`;
+  let et=`<table class="cd-bk-tbl" style="max-width:900px"><thead><tr><th style="width:44px">#</th><th style="width:150px">시작일</th><th style="width:150px">종료일</th><th>이름</th><th style="width:170px"></th></tr></thead><tbody>`;
   pl.forEach((p,i)=>{const bad=!(p.s&&p.e)||p.s>p.e;
     et+=`<tr${bad?' style="background:#fff1f2"':''}><td style="font-weight:800">${i+1}</td><td><input type="date" value="${esc(p.s)}" onchange="cdInfPdEdit(${i},'s',this.value)"></td><td><input type="date" value="${esc(p.e)}" onchange="cdInfPdEdit(${i},'e',this.value)"></td>`+
       `<td class="text-left"><input type="text" value="${esc(p.t)}" placeholder="예: 프로모션 기간" style="width:100%;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px" onchange="cdInfPdEdit(${i},'t',this.value)"></td>`+
@@ -7298,7 +7298,7 @@ function cdInfRenderPeriods(list,today){
   const lab=r=>`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
   let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">시작 ~ 종료</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   rs.forEach(r=>{
-    const nm=`<td class="text-left" style="padding-left:10px;font-weight:700;max-width:260px;white-space:normal">${lab(r)}</td>`;
+    const nm=`<td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab(r)}</td>`;
     if(r.bad){t+=`<tr>${nm}<td>${esc(r.s)||'?'} ~ ${esc(r.e)||'?'}</td><td colspan="${9+CD_INF_NS.length*2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
     t+=`<tr>${nm}<td style="white-space:nowrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat)}</tr>`;});
   t+='</tbody></table>';
@@ -7313,6 +7313,39 @@ function cdInfRenderPeriods(list,today){
     t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승, 초록 = 하락. 최근 기간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   }
   box.innerHTML=t;
+}
+// 섹션 캡쳐 — 버튼이 든 .table-section을 PNG로. 표가 화면보다 넓으면 표 폭으로 넓혀 잘리지 않게(pvCapture 방식),
+//  제목 아래에 제품·기준일을 잠깐 넣어 찍고, 버튼(cdinf-nocap)은 빼고 찍는다.
+async function cdInfCapture(btn){
+  const sec=btn&&btn.closest('.table-section');if(!sec)return;
+  if(typeof html2canvas==='undefined'){alert('html2canvas가 로드되지 않았습니다.');return;}
+  if(!sec.querySelector('table')){alert('캡쳐할 표가 없습니다.');return;}
+  const h3=sec.querySelector('h3'),title=h3?[...h3.childNodes].filter(n=>!(n.classList&&n.classList.contains('cdinf-nocap'))).map(n=>n.textContent).join('').replace(/\s+/g,' ').trim():'취소율';
+  const wraps=[...sec.querySelectorAll('.cd-wide-table')];
+  const saved={w:sec.style.width,bs:sec.style.boxSizing,wr:wraps.map(w=>w.style.overflow)};
+  const cs=getComputedStyle(sec),px=v=>parseFloat(v)||0;
+  const inner=Math.max(sec.clientWidth-px(cs.paddingLeft)-px(cs.paddingRight),...[...sec.querySelectorAll('table')].map(t=>t.scrollWidth));
+  const fullW=Math.ceil(inner+px(cs.paddingLeft)+px(cs.paddingRight)+px(cs.borderLeftWidth)+px(cs.borderRightWidth));
+  const note=document.createElement('div');note.style.cssText='font-size:12px;color:#64748b;margin:-6px 0 10px';
+  note.textContent=`제품 ${cdInfProduct} · ${cdInfIso(new Date())} 기준`;
+  if(h3)h3.after(note);
+  wraps.forEach(w=>w.style.overflow='visible');sec.style.boxSizing='border-box';sec.style.width=fullW+'px';
+  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
+  const old=btn.textContent;btn.textContent='캡쳐 중…';btn.disabled=true;
+  if(cdInfChart&&sec.contains(cdInfChart.canvas))try{cdInfChart.resize();}catch(e){}
+  await new Promise(r=>setTimeout(r,150));
+  try{
+    const H=sec.scrollHeight,scale=Math.max(0.5,Math.min(2,16000/Math.max(fullW,H)));
+    const canvas=await html2canvas(sec,{scale,backgroundColor:'#ffffff',width:fullW,windowWidth:Math.max(fullW,document.documentElement.clientWidth),ignoreElements:el=>el.classList&&el.classList.contains('cdinf-nocap')});
+    const blob=(canvas.width&&canvas.height)?await new Promise(r=>canvas.toBlob(r,'image/png')):null;
+    if(!blob||!blob.size)throw new Error(`이미지를 만들지 못했습니다 (캔버스 ${canvas.width}×${canvas.height})`);
+    const d=new Date(),p2=n=>String(n).padStart(2,'0'),safe=v=>String(v).replace(/[\\/:*?"<>|]/g,'_');
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=safe(`${cdInfProduct}_취소율_${title}_${String(d.getFullYear()).slice(2)}${p2(d.getMonth()+1)}${p2(d.getDate())}.png`);
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(err){console.error(err);alert('캡쳐 실패: '+(err.message||err));}
+  finally{note.remove();sec.style.width=saved.w;sec.style.boxSizing=saved.bs;wraps.forEach((w,i)=>w.style.overflow=saved.wr[i]);btn.textContent=old;btn.disabled=false;
+    if(cdInfChart&&sec.contains(cdInfChart.canvas))try{cdInfChart.resize();}catch(e){}}
 }
 function cdInfSetProduct(p){cdInfProduct=p;cdRenderInflect();}
 function cdInfSetWin(w){cdInfWin=+w||90;cdRenderInflect();}
@@ -7367,10 +7400,10 @@ function cdRenderInflect(){
   document.getElementById('cdInfWarn').innerHTML=warns.map(w=>`<div class="cd-bk-warn">${w}</div>`).join('');
   if(cdInfSub==='pd'){cdInfRenderPeriods(list,today);return;}
   // 변곡점 편집
-  let et=`<table class="cd-bk-tbl"><thead><tr><th style="width:40px">#</th><th style="width:150px">날짜 (당일부터 '후')</th><th>내용</th><th style="width:60px"></th></tr></thead><tbody>`;
+  let et=`<table class="cd-bk-tbl" style="max-width:860px"><thead><tr><th style="width:40px">#</th><th style="width:150px">날짜 (당일부터 '후')</th><th>내용</th><th style="width:80px"></th></tr></thead><tbody>`;
   evS.forEach((e,k)=>{et+=`<tr><td style="font-weight:800;color:#d1182b">${cdInfMarkOf(k)}</td><td><input type="date" value="${e.d}" onchange="cdInfEvEdit(${e.i},'d',this.value)"></td>`+
     `<td class="text-left"><input type="text" value="${String(e.t||'').replace(/"/g,'&quot;')}" style="width:100%;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px" onchange="cdInfEvEdit(${e.i},'t',this.value)"></td>`+
-    `<td><button class="cd-quick-btn" style="padding:2px 8px" onclick="cdInfEvDel(${e.i})">삭제</button></td></tr>`;});
+    `<td style="white-space:nowrap"><button class="cd-quick-btn" style="padding:2px 8px;white-space:nowrap" onclick="cdInfEvDel(${e.i})">삭제</button></td></tr>`;});
   et+=`</tbody></table><div class="cd-bk-ctl" style="margin-top:8px"><button class="cd-quick-btn" onclick="cdInfEvAdd()">+ 변곡점 추가</button>`+
     (CD_INF_DEFAULT[cdInfProduct]?`<button class="cd-quick-btn" onclick="cdInfEvReset()">처음 값으로</button>`:'')+`<span>제품마다 따로 저장되고 동기화됩니다.</span></div>`;
   document.getElementById('cdInfEvents').innerHTML=et;
@@ -7381,7 +7414,7 @@ function cdRenderInflect(){
   let st=`<table class="cd-bk-tbl">${cdInfHead('구간','<th rowspan="2">기간</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   segs.forEach((g,i)=>{
     const lab=g.ev<0?'첫 변곡점 전':`${cdInfMarkOf(g.ev)} ${evDisp[g.ev].t||evDisp[g.ev].d}`;
-    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat)}</tr>`;
+    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat)}</tr>`;
   });
   document.getElementById('cdInfSeg').innerHTML=st+'</tbody></table>';
   // 직전 구간 대비 증감 (90일 안·예상 최종)
@@ -7398,7 +7431,7 @@ function cdRenderInflect(){
   bt+=`<table class="cd-bk-tbl">${cdInfHead('변곡점','<th rowspan="2">전/후</th><th rowspan="2">기간</th>')}<tbody>`;
   wins.forEach((w,k)=>{
     const lab=`${cdInfMarkOf(k)} ${w.ev.t||w.ev.d}`;
-    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before)}</tr>`;
+    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before)}</tr>`;
     bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after):`<td colspan="${7+CD_INF_NS.length*2}">데이터 없음</td>`}</tr>`;
     const a=w.after,b=w.before;
     bt+=`<tr style="background:#f8f9fc"><td>증감</td><td></td>${a?`<td>${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
