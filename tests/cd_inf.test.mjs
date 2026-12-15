@@ -15,7 +15,7 @@ assert.ok(a > 0 && b > a, 'CD-INF-CORE 블록 없음');
 export const code = ['const CD_APP=' + grab('const CD_APP=').slice('const CD_APP='.length) + ';',
   grab('function str('), grab('function parseDate('), grab('function cdClassifyProduct('), html.slice(a, b)].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfAround,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
+vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfAround,cdInfEstimate,cdClassifyProduct,cdInfDay,cdInfIso,cdInfHistDbSlim,cdInfDbRows,cdInfUnits};', ctx);
 const { C } = ctx;
 const row = (k, app, cls, rt) => { const r = []; r[3] = k; r[13] = '코디'; r[15] = app; r[16] = cls || 'japer24'; r[22] = ''; r[42] = rt || ''; return r; };
 const file = (rows, t, name) => ({ uploadTime: t || 1, fileName: name || 'f', data: [[], ...rows] });
@@ -114,4 +114,46 @@ test('기간 전후 같은 기간: 기간 길이만큼 바로 앞·뒤, 뒤는 �
   const [q] = C.cdInfAround(L, [{ s: '2025-01-21', e: '2025-01-30', t: '' }], today);
   assert.equal(q.cut, true); assert.equal(q.aE, '2025-02-01'); assert.equal(q.after.n, 1);
   assert.equal(C.cdInfAround(L, [{ s: '2025-02-02', e: '2025-02-05' }], today)[0].after, null);
+});
+
+// ── DB 붙이기 (2026-12-15) ──
+const dbr = (k, ob, d, di, mc) => { const r = []; r[6] = k; r[7] = ob; r[8] = d; r[9] = d; r[15] = di; r[19] = mc; return r; };
+const HDR = (() => { const h = []; h[6] = '고객키'; h[8] = '분배일자'; return h; })();
+test('과거 합본 슬림: 신규 DB만, 제품 붙임, 다른 파일은 null', () => {
+  const out = C.cdInfHistDbSlim([HDR,
+    dbr('A', '(R_강동)김', '2024-08-01', '', 'rental_M_x_Japer24'),
+    dbr('B', '(R_강동)김', '2024-08-01', '(통화재콜)', 'rental_M_x_Japer24'),
+    dbr('C', '(R_강동)김', '2024-08-01', '', ''),
+    dbr('D', '(R_강동)김', '2024-08-01', '', 'callback'),
+    dbr('E', '(R_군자)이', '2024-08-01', '', 'rental_M_x_Japer24'),
+    dbr('F', '', '2024-08-01', '', 'rental_M_x_Japer24'),
+    dbr('G', '(R_강동)김', '2024-08-02', '', 'rental_O_x_TW25'),
+    dbr('A', '(R_강동)김', '2024-08-03', '', 'rental_M_x_Japer24')]);
+  assert.deepEqual(JSON.parse(JSON.stringify(out.slice(1))), [['A', '2024-08-01', '일본어'], ['G', '2024-08-02', '더위크']]);
+  assert.equal(C.cdInfHistDbSlim([['x'], ['y']]), null);
+});
+test('DB 합치기: 과거는 공용 원본 첫 분배일 전만, 고객키 중복은 공용 원본', () => {
+  const hist = [{ fileName: 'h', data: [['ck', 'day', 'prod'], ['A', '2025-10-31', '일본어'], ['B', '2025-11-01', '일본어'], ['C', '2025-11-02', '일본어']] }];
+  const rows = C.cdInfDbRows(hist, [{ ck: 'A', day: '2025-11-01', prod: '일본어' }, { ck: 'D', day: '2025-11-01', prod: '일본어' }]);
+  assert.deepEqual([...rows.map(r => r.ck + C.cdInfIso(r.day))].sort(), ['A2025-11-01', 'D2025-11-01']);
+  assert.equal(C.cdInfDbRows(hist, []).length, 3);   // 공용 원본이 없으면 과거 전부
+});
+test('분배 기준: 계약은 DB 분배일로 묶이고 나이는 신청일 / 발생 기준: 신청일', () => {
+  const db = [{ ck: 'A', day: D('2025-01-05'), prod: '일본어' }, { ck: 'B', day: D('2025-01-06'), prod: '일본어' }];
+  const ct = [{ ck: 'A', day: D('2025-02-01'), status: '유지', productType: '일본어' }, { ck: 'Z', day: D('2025-01-07'), status: '유지', productType: '일본어' }];
+  const d = C.cdInfUnits(db, ct, '일본어', 'dist');
+  assert.equal(d.orphan, 1); assert.equal(d.dbMax, '2025-01-06');
+  const ca = d.units.find(u => u.ck === 'A' && u.k !== 'd');
+  assert.equal(C.cdInfIso(ca.day), '2025-01-05'); assert.equal(C.cdInfIso(ca.aday), '2025-02-01');
+  const s = C.cdInfStat(d.units, D('2025-02-10'));
+  assert.equal(s.db, 2); assert.equal(s.n, 1); assert.equal(s.N[7].m, 1); assert.equal(s.N[14].m, 0);
+  const o = C.cdInfUnits(db, ct, '일본어', 'occ');
+  assert.equal(o.orphan, 0); assert.equal(C.cdInfStat(o.units, D('2025-02-10')).n, 2);
+  assert.equal(C.cdInfMonthly(o.units, D('2025-02-10')).find(m => m.ym === '2025-02').stat.db, 0);
+  assert.equal(ct[0].day.getDate(), 1);   // 원본 계약은 안 바뀐다
+});
+test('stat db=0 / 예상 취소는 DB 단위를 건너뜀', () => {
+  assert.equal(C.cdInfStat([], D('2025-01-01')).db, 0);
+  const u = [{ k: 'd', day: D('2024-01-01') }];
+  C.cdInfEstimate(u, D('2025-01-01')); assert.equal(C.cdInfStat(u, D('2025-01-01')).est, 0);
 });
