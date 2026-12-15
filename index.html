@@ -1533,6 +1533,7 @@ tr.vc-left:hover{opacity:.75}
       <div class="cd-subtab" data-view="bk-join" onclick="cdSwitchView('bk-join')">브레인키 가입</div>
       <div class="cd-subtab" data-view="bk-nojoin" onclick="cdSwitchView('bk-nojoin')">브레인키 미가입</div>
       <div class="cd-subtab" data-view="bk-analysis" onclick="cdSwitchView('bk-analysis')">브레인키 분석</div>
+      <div class="cd-subtab" data-view="inflect" onclick="cdSwitchView('inflect')">변곡점 비교</div>
     </div>
 
     <div class="est-banner hidden" id="cdEstBanner">추정모드 ON — 과거 취소 패턴 기반으로 미래 취소를 추정한 수치입니다</div>
@@ -1661,6 +1662,15 @@ tr.vc-left:hover{opacity:.75}
       <div class="table-section"><h3>가입 여부별 취소율 <span class="table-sub">조회기간</span></h3><div class="cd-wide-table" id="cdBkSeg"></div></div>
       <div class="table-section"><h3>기간별 추이</h3><div class="cd-bk-ctl" id="cdBkUnitCtl"></div><div style="height:280px;margin-bottom:12px"><canvas id="cdBkChartCv"></canvas></div><div class="cd-wide-table" id="cdBkTrend"></div></div>
       <div class="table-section"><h3>차원별 비교</h3><div class="cd-bk-ctl" id="cdBkDimCtl"></div><div class="cd-wide-table" id="cdBkDim"></div></div>
+    </div>
+    <!-- 변곡점 비교 (cdInf*) — 가격·상품 변경일 전후 제품별 취소율 -->
+    <div id="cdView-inflect" class="cd-view hidden">
+      <div id="cdInfCtl"></div>
+      <div id="cdInfWarn"></div>
+      <div class="table-section"><h3>변곡점</h3><div id="cdInfEvents"></div></div>
+      <div class="table-section"><h3>구간별 취소율 <span class="table-sub">변곡점 사이 구간</span></h3><div class="cd-wide-table" id="cdInfSeg"></div></div>
+      <div class="table-section"><h3>변곡점 전후 같은 기간 비교</h3><div class="cd-wide-table" id="cdInfBA"></div></div>
+      <div class="table-section"><h3>월별 추이</h3><div style="height:300px;margin-bottom:12px"><canvas id="cdInfChartCv"></canvas></div><div class="cd-wide-table" id="cdInfMonthly"></div></div>
     </div>
   </div>
   <!-- TOP 버튼 -->
@@ -4035,7 +4045,7 @@ async function _doSyncUpload(token,opts){
 
     // 취소율 IDB 데이터 수집 (경량화)
     //  예전 타입 'raw'(고객관리 원본, 지금 코드는 안 씀)는 올리지 않는다 — 신청자관리 열 위치로 자르면 N열=고객전화번호2가 실렸다
-    const cdFiles=keepRemote.has('cd')?null:cdAllFiles.filter(f=>f.type==='attend'||f.type==='app'||f.type==='app-daily'||f.type==='cust').map(f=>{
+    const cdFiles=keepRemote.has('cd')?null:cdAllFiles.filter(f=>f.type==='attend'||f.type==='app'||f.type==='app-daily'||f.type==='cust'||f.type==='hist-daily'||f.type==='hist-full').map(f=>{
       if(f.type==='attend') return {type:f.type,fileName:f.fileName,uploadTime:f.uploadTime,data:f.data};
       // 신청자/고객관리: 필요 컬럼만 추출
       const cols=f.type==='cust'?[CD_CUST.customerKey,CD_CUST.bkPhone,CD_CUST.bkAccount]
@@ -4068,7 +4078,7 @@ async function _doSyncUpload(token,opts){
     const gdData=keepRemote.has('gd')?null:{files:(Array.isArray(gdSyncFiles)?gdSyncFiles.map(wmEncFile):gdSyncFiles),results:gdResultsSync};
 
     // localStorage 이력 데이터
-    const lsKeys=['ngroup_streak_data','ngroup_streak_adj','ngroup_history','ngroup_history_times','ngroup_history_start','cd_member_history','gd_init_uploaded','gd_streak_adj','gd_promotion_enabled','gd_long_absent_include','gd_contract_adj','gd_cancel_adj','gd_db_adj','gd_db_rules','pv_views','tg_cfg','tg_season','sp_exp'];
+    const lsKeys=['ngroup_streak_data','ngroup_streak_adj','ngroup_history','ngroup_history_times','ngroup_history_start','cd_member_history','gd_init_uploaded','gd_streak_adj','gd_promotion_enabled','gd_long_absent_include','gd_contract_adj','gd_cancel_adj','gd_db_adj','gd_db_rules','pv_views','tg_cfg','tg_season','sp_exp','cd_inf_events'];
     const lsData={};lsKeys.forEach(k=>{const v=localStorage.getItem(k);if(v)lsData[k]=v;});
 
     // (일자별 성과 탭 삭제됨 — 싱크 제외)
@@ -5893,7 +5903,7 @@ const CD_CUST={customerKey:6,bkPhone:32,bkAccount:34}; // AG=32 브레인키전�
 let cdCurrentView='all';
 const CD_KIM_DATES=new Set(['2026-02-20','2026-02-23','2026-02-24','2026-03-24','2026-03-25','2026-03-26']);
 function cdFmtISO(d){return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:'';}
-const CD_ALL_VIEWS=['all','bk-provide','bk-noprovide','bk-join','bk-nojoin','bk-analysis','kim','hwalryuk','hyuldang','health','no-health'];
+const CD_ALL_VIEWS=['all','bk-provide','bk-noprovide','bk-join','bk-nojoin','bk-analysis','inflect','kim','hwalryuk','hyuldang','health','no-health'];
 const CD_MEMBER_KEY='cd_member_history';
 const CD_CENTER_ORDER=['노원','대전','유성','당산','강동','송내','군자'];
 const CD_GROUP_ORDER=['W그룹','E그룹','N그룹','A그룹','B그룹','C그룹'];
@@ -5903,8 +5913,10 @@ const CD_PRODUCT_ORDER=['더위크','결합','일본어','중국어','스페인�
 function cdClassifyProduct(classVal,giftVal){
   const c=(classVal||'').toLowerCase().trim();
   const g=(giftVal||'').toString();
-  if(c.includes('tw'))return'더위크';
+  // 일본어 표기를 더위크(tw)보다 먼저 본다 — `Japer24_jitwo`·`Twallet_popup_Japer24`처럼 일본어 매체코드 안에 tw가 섞인 값이 더위크로 잡혔다(2026-12-15).
+  // 'ja'만으로 찾지 않는다 — gunja(군자)·Kwangja·jasoseol·Jay 같은 비일본어 값이 걸린다.
   if(c.includes('jhp_in')||c.includes('japer'))return'일본어';
+  if(c.includes('tw'))return'더위크';
   if(c.includes('chp_in')||c.includes('chn')||c.includes('cnper'))return'중국어';
   if(c.includes('shp_in')||c.includes('esper'))return'스페인어';
   if(c.includes('fhp_in')||c.includes('frper'))return'프랑스어';
@@ -5994,6 +6006,7 @@ function cdUpdateUploadStatus(){
 //  · 고객관리(브레인키) = 같은 폴더의 최신 브레인키_고객_*.xlsx — 같은 스크립트가 1-2 고객관리(초기화·오더일 같은 기간·5000)를
 //    한 달씩 받아(엑셀 15,000건 한도, 넘으면 반으로 나눠) 고객키로 합친 것. 덮어쓰기.
 const CD_AUTO_FROM='2026-01', CD_FULL_DIR='WM취소율 전체기간', CD_FULL_PREFIX='취소율_전체_', CD_CUST_PREFIX='브레인키_고객_';
+const CD_HIST_DIR='일본어 변곡점 취소율 비교';   // 변곡점 비교 과거 파일 폴더 — 이름에 신청자관리·일마감·누적·고객관리·명단·DB·그룹 등 금지(sp 스캔 오인)
 let cdScanBusy=false;
 function cdParseBuf(buf,type){
   const wb=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:true});
@@ -6025,11 +6038,14 @@ async function cdAutoScan(request){
           const data=cdParseBuf(await f.arrayBuffer(),'attend');
           for(const o of cdAllFiles.filter(x=>x.type==='attend'))await cdIdbDelete(o.id);cdAllFiles=cdAllFiles.filter(x=>x.type!=='attend');
           await cdAddRecord('attend',best.name,data,f.lastModified);out.attend=best.name;}}}
-    // 2) 신청자 일마감 (2026-01 이후, 없는 파일만)
+    // 2) 신청자 일마감 (2026-01 이후, 없는 파일만). 날짜별(YYMMDD)과 그날 마감본을 달마다 합친 파일(YYMM — 2025-11~2026-02 폴더가 이 형식)을 모두 읽는다.
+    //    CD_AUTO_FROM 이전 월 폴더는 변곡점 비교용 과거 일마감(hist-daily)으로 따로 둔다(메인 화면에는 안 섞임).
     const dd=await sub(n=>n.includes('신청자관리')&&n.includes('일마감'));
-    if(dd){const have=new Set(cdGetFilesByType('app-daily').map(f=>f.fileName));const todo=[];
-      for await(const [mn,mh] of dd.entries()){if(mh.kind!=='directory'||!/^\d{4}-\d{2}$/.test(mn)||mn<CD_AUTO_FROM)continue;
-        for await(const [n,h] of mh.entries())if(h.kind==='file'&&/^신청자관리_\d{6}\.xlsx$/.test(n)&&!have.has(n))todo.push(h);}
+    const histTodo=[];
+    if(dd){const have=new Set(cdGetFilesByType('app-daily').map(f=>f.fileName)),haveH=new Set(cdGetFilesByType('hist-daily').map(f=>f.fileName));const todo=[];
+      for await(const [mn,mh] of dd.entries()){if(mh.kind!=='directory'||!/^\d{4}-\d{2}$/.test(mn))continue;
+        const old=mn<CD_AUTO_FROM;
+        for await(const [n,h] of mh.entries())if(h.kind==='file'&&/^신청자관리_(\d{4}|\d{6})\.xlsx$/.test(n)){if(old){if(!haveH.has(n))histTodo.push({type:'hist-daily',h});}else if(!have.has(n))todo.push(h);}}
       todo.sort((a,b)=>a.name.localeCompare(b.name));
       for(let i=0;i<todo.length;i++){msg(`신청자 일마감 가져오는 중 ${i+1}/${todo.length}`);
         try{const f=await todo[i].getFile();await cdAddRecord('app-daily',todo[i].name,cdParseBuf(await f.arrayBuffer(),'app-daily'),f.lastModified);out.daily++;}catch(e){console.warn('일마감 읽기 실패',todo[i].name,e);}}}
@@ -6050,14 +6066,33 @@ async function cdAutoScan(request){
         const data=cdParseBuf(await f.arrayBuffer(),'cust');
         for(const o of cdAllFiles.filter(x=>x.type==='cust'))await cdIdbDelete(o.id);cdAllFiles=cdAllFiles.filter(x=>x.type!=='cust');
         await cdAddRecord('cust',cb.name,data,f.lastModified);out.cust=cb.name;}}
-    const changed=out.daily||out.attend||out.full||out.cust;
+    // 5) 변곡점 비교 과거 파일 — 「일본어 변곡점 취소율 비교」 폴더(하위 폴더 포함): 취소율_전체_* = 과거 전체기간, 신청자관리_* = 과거 일마감(월별 합본).
+    //    같은 이름이 이미 있으면 건너뛴다(이 PC가 읽은 파일이고 원본 수정시각이 더 새로우면 다시 읽음). 6열만 남겨 저장.
+    out.hist=0;
+    const hd=await sub(n=>n===CD_HIST_DIR);
+    if(hd){const walk=async(dir,depth)=>{for await(const [n,h] of dir.entries()){
+        if(h.kind==='directory'){if(depth<2)await walk(h,depth+1);continue;}
+        if(h.kind!=='file'||n.startsWith('~$')||!/\.xlsx$/i.test(n))continue;
+        const type=n.startsWith(CD_FULL_PREFIX)?'hist-full':n.startsWith('신청자관리_')?'hist-daily':null;if(type)histTodo.push({type,h});}};
+      await walk(hd,0);}
+    histTodo.sort((a,b)=>a.h.name.localeCompare(b.h.name));
+    for(let i=0;i<histTodo.length;i++){const {type,h}=histTodo[i];
+      try{const f=await h.getFile();const cur=cdAllFiles.find(x=>x.type===type&&x.fileName===h.name);
+        if(cur&&(!cur.mtime||cur.mtime>=f.lastModified))continue;
+        msg(`변곡점 비교 과거 파일 읽는 중 ${i+1}/${histTodo.length} · ${h.name}`);
+        const data=cdInfSlim(cdParseBuf(await f.arrayBuffer(),'app'));
+        if(cur){await cdIdbDelete(cur.id);cdAllFiles=cdAllFiles.filter(x=>x.id!==cur.id);}
+        await cdAddRecord(type,h.name,data,f.lastModified);out.hist++;
+      }catch(e){console.warn('변곡점 과거 파일 읽기 실패',h.name,e);}}
+    if(out.hist&&cdCurrentView==='inflect')try{cdRenderInflect();}catch(e){}
+    const changed=out.daily||out.attend||out.full||out.cust||out.hist;
     cdUpdateStatusDots();
     if(changed){
       if(typeof wmSyncMarkDirty==='function')try{wmSyncMarkDirty();}catch(e){}
       const ok=cdGetFilesByType('attend').length>0&&(cdGetFilesByType('app-daily').length>0||cdGetFilesByType('app').length>0);
       if(ok)await cdGenerate();
     }
-    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':''].filter(Boolean).join('·')+' 반영':'최신')+' · '+new Date().toTimeString().slice(0,5));
+    msg('공용폴더 '+(changed?[out.daily?`일마감 ${out.daily}개`:'',out.attend?'명단':'',out.full?'전체기간':'',out.cust?'고객관리(브레인키)':'',out.hist?`변곡점 과거 ${out.hist}개`:''].filter(Boolean).join('·')+' 반영':'최신')+' · '+new Date().toTimeString().slice(0,5));
   }catch(e){console.warn('WM 취소율 공용폴더',e);msg('공용폴더 읽기 실패: '+e.message);}
   finally{cdScanBusy=false;}
 }
@@ -6070,6 +6105,8 @@ function cdRenderFileHistory(){
     {key:'app',label:'신청자 전체',cls:'cont',policy:'파일명 기준'},
     {key:'cust',label:'고객관리 (브레인키)',cls:'db',policy:'덮어쓰기'},
     {key:'attend',label:'명단 (근태보고)',cls:'attend',policy:'덮어쓰기'},
+    {key:'hist-daily',label:'과거 일마감 (변곡점 비교)',cls:'gc',policy:'파일명 기준'},
+    {key:'hist-full',label:'과거 전체기간 (변곡점 비교)',cls:'cont',policy:'파일명 기준'},
   ];
   let html='';
   for(const t of types){const files=cdGetFilesByType(t.key);
@@ -6312,6 +6349,8 @@ function cdFilterAndRender(){
     cdRenderKPI(data);cdRenderInsights(data);cdRenderMonthlyTable(data);cdRenderWeeklyTable(data);cdRenderCenterTable(data);cdRenderProductTable(data);cdRenderPersonTable(data);
   }else if(cdCurrentView==='bk-analysis'){
     cdRenderBkAnalysis(data);
+  }else if(cdCurrentView==='inflect'){
+    cdRenderInflect();
   }else{
     cdRenderBkView(cdCurrentView,cdViewFilter(data,cdCurrentView));
   }
@@ -6739,6 +6778,7 @@ function cdSwitchView(view){
     const el=document.getElementById(v==='all'?'cdViewAll':'cdView-'+v);
     if(el)el.classList.toggle('hidden',v!==view);
   });
+  if(view==='inflect'){try{cdRenderInflect();}catch(e){console.error('변곡점 비교',e);}return;}   // 조회기간·명단과 무관 — cdResult 없어도 그린다
   if(cdResult)cdFilterAndRender();
 }
 
@@ -7050,6 +7090,271 @@ function cdTogglePerson(){
 // ═══════════════════════════════════════════
 //  동일기간추정 (Toggle Mode)
 // ═══════════════════════════════════════════
+// ═══ 변곡점 비교 (cdInf*, 2026-12-15) ═══
+// 가격·상품 변경일(변곡점) 전후로 제품별 취소율을 비교한다. 취소 판정은 cdGenerate 일마감 분기와 같다
+// (일마감 반품일 있으면 제외 → 전체기간에 고객키 없음 = 배송전취소 → 반품일 있음 = 취소 → 유지).
+// 모수 = 일마감(app-daily) ∪ 과거 일마감(hist-daily), 판정 = 전체기간(app) ∪ 과거 전체기간(hist-full).
+// 과거 파일은 공용폴더 「일본어 변곡점 취소율 비교」(과거 일별 월별 합본 + CMS 1-5 오더일 과거분)와
+// 1-5 신청자관리(일마감)의 CD_AUTO_FROM 이전 월 폴더에서 읽는다(cdAutoScan). 필요한 6열만 남겨 저장·동기화한다.
+// 화면은 조회기간 필터를 쓰지 않는다(전체 이력).
+// ==CD-INF-CORE-BEGIN==
+const CD_INF_NS=[14,30,60,90];
+const CD_INF_DEFAULT={'일본어':[
+  {d:'2024-09-20',t:'일본어 더위크 출시'},
+  {d:'2024-10-22',t:'월 렌탈료 인상 599×24개월 → 699×24개월 (23만원 인상)'},
+  {d:'2025-02-10',t:'개월수 변경 699×24개월 → 699×29개월 (34만 9,500원 인상)'},
+  {d:'2026-01-13',t:'월 렌탈료 변경 699×29개월 → 799×29개월'}]};
+function cdInfDay(d){return d?new Date(d.getFullYear(),d.getMonth(),d.getDate()):null;}
+function cdInfIso(d){return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:'';}
+// 파일 묶음 두 개(과거 먼저, 지금 것 나중)를 고객키로 겹친다 — 각 묶음 안은 올린 순서(같으면 파일명) 순, 나중 것이 이긴다
+function cdInfKeyMap(groups){
+  const m=new Map();
+  for(const files of groups){
+    const s=[...files].sort((a,b)=>((a.uploadTime||0)-(b.uploadTime||0))||String(a.fileName).localeCompare(String(b.fileName)));
+    for(const f of s){const d=f.data||[];for(let i=1;i<d.length;i++){const r=d[i];if(!r)continue;const ck=str(r[CD_APP.customerKey]);if(ck)m.set(ck,r);}}
+  }
+  return m;
+}
+// 계약 목록 = {ck, day(신청일 0시), status, cancelDays, productType}
+function cdInfContracts(dailyGroups,fullGroups){
+  const dm=cdInfKeyMap(dailyGroups),fm=cdInfKeyMap(fullGroups),out=[];
+  const mk=(ck,r,appDate,status,cancelDays)=>({ck,day:cdInfDay(appDate),status,cancelDays,productType:cdClassifyProduct(str(r[CD_APP.classification]),str(r[CD_APP.gift]))});
+  if(dm.size){
+    for(const [ck,r] of dm){
+      if(parseDate(r[CD_APP.returnDate]))continue;
+      const appDate=parseDate(r[CD_APP.applicationDate]);
+      let status='유지',cancelDays=null;const f=fm.get(ck);
+      if(!f)status='배송전취소';
+      else{const rt=parseDate(f[CD_APP.returnDate]);
+        if(rt){status='취소';const od=appDate||parseDate(f[CD_APP.applicationDate]);if(od){cancelDays=Math.ceil((rt-od)/864e5);if(cancelDays<0)cancelDays=null;}}}
+      out.push(mk(ck,r,appDate,status,cancelDays));
+    }
+  }else{
+    for(const [ck,r] of fm){
+      const appDate=parseDate(r[CD_APP.applicationDate]),rt=parseDate(r[CD_APP.returnDate]);
+      let status='유지',cancelDays=null;
+      if(rt){status='취소';if(appDate){cancelDays=Math.ceil((rt-appDate)/864e5);if(cancelDays<0)cancelDays=null;}}
+      out.push(mk(ck,r,appDate,status,cancelDays));
+    }
+  }
+  return out;
+}
+// 예상 최종 취소 — cdComputeEstimation과 같은 식, 이 제품 계약만으로 계산. 유지 계약마다 c.est(앞으로 취소될 확률)를 단다.
+function cdInfEstimate(list,today){
+  const MAX=120;for(const c of list)c.est=0;
+  const cx=list.filter(c=>c.status==='취소'&&c.cancelDays!=null&&c.cancelDays>=0);
+  if(cx.length<5)return false;
+  const cnt=new Array(MAX+1).fill(0);for(const c of cx)cnt[Math.min(c.cancelDays,MAX)]++;
+  for(let i=1;i<=MAX;i++)cnt[i]+=cnt[i-1];
+  const F=cnt.map(v=>v/cnt[MAX]);
+  const mature=list.filter(c=>c.day&&(today-c.day)/864e5>=90);
+  const base=mature.length>30?mature.filter(c=>c.status==='취소').length/mature.length:(list.length?cx.length/list.length:0);
+  for(const c of list){
+    if(c.status!=='유지'||!c.day)continue;
+    const age=Math.max(0,Math.ceil((today-c.day)/864e5)),f=F[Math.min(age,MAX)],den=1-base*f;
+    if(den>0)c.est=Math.min(base*(1-f)/den,1);
+  }
+  return true;
+}
+// 묶음 통계: n·배송전(px)·배송후(cx)·예상 추가(est)·N일 안 취소({m:신청 후 N일 지난 계약, x:그중 배송전취소+N일 안 배송후취소})
+function cdInfStat(list,today){
+  const s={n:0,px:0,cx:0,est:0,N:{}};for(const N of CD_INF_NS)s.N[N]={m:0,x:0};
+  for(const c of list){
+    s.n++;if(c.status==='배송전취소')s.px++;else if(c.status==='취소')s.cx++;else s.est+=c.est||0;
+    if(!c.day)continue;const age=Math.floor((today-c.day)/864e5);
+    for(const N of CD_INF_NS){if(age<N)continue;const b=s.N[N];b.m++;
+      if(c.status==='배송전취소'||(c.status==='취소'&&c.cancelDays!=null&&c.cancelDays<=N))b.x++;}
+  }
+  return s;
+}
+// 변곡점으로 나눈 구간: [첫 신청일, 변곡점1), [변곡점1, 변곡점2), … [마지막 변곡점, 마지막 신청일]. 변곡점 당일은 '후'.
+function cdInfSegments(list,events,today){
+  const ev=[...events].filter(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.d)).sort((a,b)=>a.d.localeCompare(b.d));
+  let min='',max='';for(const c of list){if(!c.day)continue;const d=cdInfIso(c.day);if(!min||d<min)min=d;if(!max||d>max)max=d;}
+  if(!min)return[];
+  const bounds=[min,...ev.map(e=>e.d).filter(d=>d>min&&d<=max)];
+  const segs=bounds.map((s,i)=>{const nx=bounds[i+1];const e=nx?cdInfIso(new Date(new Date(nx+'T00:00:00').getTime()-864e5)):max;
+    const evi=i===0?-1:ev.findIndex(x=>x.d===s);return{s,e,ev:evi,list:[]};});
+  for(const c of list){if(!c.day)continue;const d=cdInfIso(c.day);for(let i=segs.length-1;i>=0;i--)if(d>=segs[i].s){segs[i].list.push(c);break;}}
+  return segs.map(g=>({s:g.s,e:g.e,ev:g.ev,days:Math.round((new Date(g.e+'T00:00:00')-new Date(g.s+'T00:00:00'))/864e5)+1,stat:cdInfStat(g.list,today)}));
+}
+// 변곡점마다 직전 W일 vs 당일부터 W일
+function cdInfWindows(list,events,W,today){
+  const ev=[...events].filter(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.d)).sort((a,b)=>a.d.localeCompare(b.d));
+  let max='';for(const c of list){if(c.day){const d=cdInfIso(c.day);if(d>max)max=d;}}
+  const add=(iso,n)=>cdInfIso(new Date(new Date(iso+'T00:00:00').getTime()+n*864e5));
+  return ev.map(e=>{
+    const bS=add(e.d,-W),bE=add(e.d,-1),aS=e.d;let aE=add(e.d,W-1);const cut=aE>max;if(cut)aE=max;
+    const inR=(c,s,t)=>{if(!c.day)return false;const d=cdInfIso(c.day);return d>=s&&d<=t;};
+    return{ev:e,bS,bE,aS,aE,cut,before:cdInfStat(list.filter(c=>inR(c,bS,bE)),today),after:aE>=aS?cdInfStat(list.filter(c=>inR(c,aS,aE)),today):null};
+  });
+}
+function cdInfMonthly(list,today){
+  const g=new Map();for(const c of list){if(!c.day)continue;const k=cdInfIso(c.day).slice(0,7);if(!g.has(k))g.set(k,[]);g.get(k).push(c);}
+  return [...g.keys()].sort().map(k=>({ym:k,stat:cdInfStat(g.get(k),today)}));
+}
+// ==CD-INF-CORE-END==
+
+let cdInfProduct='일본어',cdInfWin=90,cdInfChart=null,cdInfCache=null;
+const CD_INF_EV_KEY='cd_inf_events';
+function cdInfEvents(p){let all={};try{all=JSON.parse(localStorage.getItem(CD_INF_EV_KEY)||'null')||{};}catch(e){}
+  return Array.isArray(all[p])?all[p]:(CD_INF_DEFAULT[p]||[]).map(e=>({...e}));}
+function cdInfSaveEvents(p,list){let all={};try{all=JSON.parse(localStorage.getItem(CD_INF_EV_KEY)||'null')||{};}catch(e){}
+  all[p]=list;localStorage.setItem(CD_INF_EV_KEY,JSON.stringify(all));if(typeof wmSyncMarkDirty==='function')try{wmSyncMarkDirty();}catch(e){}cdRenderInflect();}
+function cdInfEvEdit(i,field,val){const l=cdInfEvents(cdInfProduct);if(!l[i])return;l[i][field]=String(val||'').trim();cdInfSaveEvents(cdInfProduct,l);}
+function cdInfEvAdd(){const l=cdInfEvents(cdInfProduct);l.push({d:cdInfIso(new Date()),t:''});cdInfSaveEvents(cdInfProduct,l);}
+function cdInfEvDel(i){const l=cdInfEvents(cdInfProduct);l.splice(i,1);cdInfSaveEvents(cdInfProduct,l);}
+function cdInfEvReset(){if(!confirm('이 제품의 변곡점을 처음 값으로 되돌릴까요?'))return;let all={};try{all=JSON.parse(localStorage.getItem(CD_INF_EV_KEY)||'null')||{};}catch(e){}
+  delete all[cdInfProduct];localStorage.setItem(CD_INF_EV_KEY,JSON.stringify(all));if(typeof wmSyncMarkDirty==='function')try{wmSyncMarkDirty();}catch(e){}cdRenderInflect();}
+function cdInfSetProduct(p){cdInfProduct=p;cdRenderInflect();}
+function cdInfSetWin(w){cdInfWin=+w||90;cdRenderInflect();}
+function cdInfAll(){
+  const g=t=>cdAllFiles.filter(f=>f.type===t);
+  const sig=cdAllFiles.filter(f=>/^(app|app-daily|hist-daily|hist-full)$/.test(f.type)).map(f=>f.type+'|'+f.fileName+'|'+f.uploadTime).sort().join('/');
+  if(cdInfCache&&cdInfCache.sig===sig)return cdInfCache.list;
+  const list=cdInfContracts([g('hist-daily'),g('app-daily')],[g('hist-full'),g('app')]);
+  cdInfCache={sig,list};return list;
+}
+const CD_INF_MARK='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
+function cdInfMarkOf(i){return i<0?'':(CD_INF_MARK[i]||`(${i+1})`);}
+function cdInfRate(x,n){return n?x/n:null;}
+function cdInfPct(v){return v==null?'-':pct2(v);}
+function cdInfDeltaTd(b,a){if(b==null||a==null)return'<td>-</td>';const d=(a-b)*100,col=Math.abs(d)<0.05?'#64748b':d>0?'#dc2626':'#16a34a';return `<td style="color:${col};font-weight:800">${d>0?'+':''}${d.toFixed(1)}%p</td>`;}
+function cdInfTot(s){return cdInfRate(s.px+s.cx,s.n);}
+function cdInfEst(s){return cdInfRate(s.px+s.cx+s.est,s.n);}
+function cdInfNCells(s){return CD_INF_NS.map(N=>{const b=s.N[N];const r=cdInfRate(b.x,b.m);
+  return `<td class="cd-sep" style="font-weight:700;color:${r==null?'inherit':cdRateColor(r)}">${cdInfPct(r)}</td><td style="color:#94a3b8;font-size:11px">${b.m<s.n?cdNum(b.m)+'/'+cdNum(s.n):cdNum(b.m)}</td>`;}).join('');}
+function cdInfHead(first,extra){
+  return `<thead><tr><th rowspan="2">${first}</th>${extra||''}<th rowspan="2">최초 계약수</th><th colspan="2" class="cd-sep">배송전 취소</th><th colspan="2" class="cd-sep">배송후 취소</th>`+
+    `<th rowspan="2" class="cd-sep">취소율<br>(현재)</th><th rowspan="2">예상 최종<br>취소율</th>`+
+    CD_INF_NS.map(N=>`<th colspan="2" class="cd-sep">${N}일 안 취소율</th>`).join('')+`</tr>`+
+    `<tr><th class="cd-sep">건수</th><th>비율</th><th class="cd-sep">건수</th><th>비율</th>`+CD_INF_NS.map(()=>`<th class="cd-sep">취소율</th><th>모수</th>`).join('')+`</tr></thead>`;
+}
+function cdInfCells(s){
+  const t=cdInfTot(s),e=cdInfEst(s);
+  return `<td>${cdNum(s.n)}</td><td class="cd-sep">${cdNum(s.px)}</td><td>${cdInfPct(cdInfRate(s.px,s.n))}</td><td class="cd-sep">${cdNum(s.cx)}</td><td>${cdInfPct(cdInfRate(s.cx,s.n))}</td>`+
+    `<td class="cd-sep" style="font-weight:800;color:${t==null?'inherit':cdRateColor(t)}">${cdInfPct(t)}</td><td style="font-weight:700;color:#b45309">${cdInfPct(e)}</td>`+cdInfNCells(s);
+}
+function cdRenderInflect(){
+  const box=document.getElementById('cdView-inflect');if(!box)return;
+  const today=cdInfDay(new Date());
+  const all=cdInfAll();
+  const prods=CD_PRODUCT_ORDER.filter(p=>all.some(c=>c.productType===p));
+  if(!prods.includes(cdInfProduct)&&prods.length)cdInfProduct=prods.includes('일본어')?'일본어':prods[0];
+  const list=all.filter(c=>c.productType===cdInfProduct);
+  cdInfEstimate(list,today);
+  const ev=cdInfEvents(cdInfProduct);
+  const evS=[...ev].map((e,i)=>({...e,i})).filter(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.d)).sort((a,b)=>a.d.localeCompare(b.d));
+  let min='',max='';for(const c of list){if(!c.day)continue;const d=cdInfIso(c.day);if(!min||d<min)min=d;if(!max||d>max)max=d;}
+  const nHist=cdAllFiles.filter(f=>f.type==='hist-daily').length,nHf=cdAllFiles.filter(f=>f.type==='hist-full').length;
+  // 조작줄
+  document.getElementById('cdInfCtl').innerHTML=`<div class="cd-bk-ctl">제품 <select onchange="cdInfSetProduct(this.value)">${prods.map(p=>`<option${p===cdInfProduct?' selected':''}>${p}</option>`).join('')}</select>`+
+    (min?`<span>신청일 ${min} ~ ${max} · 계약 ${list.length.toLocaleString()}건</span>`:'')+
+    `<span>과거 파일: 일마감 ${nHist}개 · 전체기간 ${nHf}개</span></div>`+
+    `<div class="cd-bk-cap">취소율 = (배송전 취소 + 배송후 취소) ÷ 최초 계약수 — WM 취소율 탭과 같은 판정. 조회기간 필터와 관계없이 전체 이력을 씁니다. `+
+    `최근 계약은 아직 취소가 다 나오지 않아 <b>현재 취소율</b>이 낮게 보이므로, 구간끼리는 <b>N일 안 취소율</b>(신청 후 N일이 지난 계약만 모수, 배송전 취소는 날짜가 없어 모두 포함)이나 <b>예상 최종 취소율</b>(탭의 동일기간추정과 같은 식, 이 제품 계약만으로 계산)로 비교하세요.</div>`;
+  const warns=[];
+  if(!nHist||!nHf)warns.push('과거 파일이 없습니다. 공용폴더 「일본어 변곡점 취소율 비교」를 읽으려면 헤더의 [공용폴더 새로고침]을 누르세요.');
+  if(evS.length&&min&&evS[0].d<=min)warns.push(`첫 변곡점(${evS[0].d})이 데이터 첫 신청일(${min})보다 빠르거나 같아 그 이전 구간이 없습니다.`);
+  document.getElementById('cdInfWarn').innerHTML=warns.map(w=>`<div class="cd-bk-warn">${w}</div>`).join('');
+  // 변곡점 편집
+  let et=`<table class="cd-bk-tbl"><thead><tr><th style="width:40px">#</th><th style="width:150px">날짜 (당일부터 '후')</th><th>내용</th><th style="width:60px"></th></tr></thead><tbody>`;
+  evS.forEach((e,k)=>{et+=`<tr><td style="font-weight:800;color:#d1182b">${cdInfMarkOf(k)}</td><td><input type="date" value="${e.d}" onchange="cdInfEvEdit(${e.i},'d',this.value)"></td>`+
+    `<td class="text-left"><input type="text" value="${String(e.t||'').replace(/"/g,'&quot;')}" style="width:100%;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px" onchange="cdInfEvEdit(${e.i},'t',this.value)"></td>`+
+    `<td><button class="cd-quick-btn" style="padding:2px 8px" onclick="cdInfEvDel(${e.i})">삭제</button></td></tr>`;});
+  et+=`</tbody></table><div class="cd-bk-ctl" style="margin-top:8px"><button class="cd-quick-btn" onclick="cdInfEvAdd()">+ 변곡점 추가</button>`+
+    (CD_INF_DEFAULT[cdInfProduct]?`<button class="cd-quick-btn" onclick="cdInfEvReset()">처음 값으로</button>`:'')+`<span>제품마다 따로 저장되고 동기화됩니다.</span></div>`;
+  document.getElementById('cdInfEvents').innerHTML=et;
+  if(!list.length){['cdInfSeg','cdInfBA','cdInfMonthly'].forEach(id=>document.getElementById(id).innerHTML='<div class="cd-bk-cap">이 제품 계약이 없습니다.</div>');return;}
+  const evDisp=evS.map(e=>({d:e.d,t:e.t}));
+  // 구간별
+  const segs=cdInfSegments(list,evDisp,today);
+  let st=`<table class="cd-bk-tbl">${cdInfHead('구간','<th rowspan="2">기간</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
+  segs.forEach((g,i)=>{
+    const lab=g.ev<0?'첫 변곡점 전':`${cdInfMarkOf(g.ev)} ${evDisp[g.ev].t||evDisp[g.ev].d}`;
+    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat)}</tr>`;
+  });
+  document.getElementById('cdInfSeg').innerHTML=st+'</tbody></table>';
+  // 직전 구간 대비 증감 (90일 안·예상 최종)
+  if(segs.length>1){
+    let dt=`<table class="cd-bk-tbl" style="margin-top:10px"><thead><tr><th>변곡점</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
+    for(let i=1;i<segs.length;i++){const a=segs[i].stat,b=segs[i-1].stat;
+      dt+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${cdInfMarkOf(segs[i].ev)} 직전 구간 대비</td>${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
+        CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`</tr>`;}
+    document.getElementById('cdInfSeg').innerHTML+=dt+'</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승, 초록 = 하락.</div>';
+  }
+  // 전후 같은 기간
+  const wins=cdInfWindows(list,evDisp,cdInfWin,today);
+  let bt=`<div class="cd-bk-ctl">기간 <select onchange="cdInfSetWin(this.value)">${[30,60,90,180].map(w=>`<option value="${w}"${w===cdInfWin?' selected':''}>변곡점 전후 ${w}일</option>`).join('')}</select><span>구간 길이가 달라 계절 영향이 섞이는 것을 줄이려고 같은 일수로 자른 비교입니다.</span></div>`;
+  bt+=`<table class="cd-bk-tbl">${cdInfHead('변곡점','<th rowspan="2">전/후</th><th rowspan="2">기간</th>')}<tbody>`;
+  wins.forEach((w,k)=>{
+    const lab=`${cdInfMarkOf(k)} ${w.ev.t||w.ev.d}`;
+    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before)}</tr>`;
+    bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after):`<td colspan="${7+CD_INF_NS.length*2}">데이터 없음</td>`}</tr>`;
+    const a=w.after,b=w.before;
+    bt+=`<tr style="background:#f8f9fc"><td>증감</td><td></td>${a?`<td>${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
+      cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
+      CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m)).replace('<td','<td class="cd-sep"')+'<td></td>').join(''):`<td colspan="${7+CD_INF_NS.length*2}"></td>`}</tr>`;
+  });
+  bt+=`</tbody></table>`;
+  if(wins.some(w=>w.cut))bt+=`<div class="cd-bk-cap" style="margin-top:6px">* 데이터 마지막 신청일(${max})까지라 '후' 기간이 ${cdInfWin}일보다 짧습니다.</div>`;
+  if(wins.some(w=>w.bS<min))bt+=`<div class="cd-bk-cap">데이터 첫 신청일(${min}) 이전은 없어 '전' 기간이 그만큼 비어 있을 수 있습니다.</div>`;
+  document.getElementById('cdInfBA').innerHTML=bt;
+  // 월별
+  const mon=cdInfMonthly(list,today);
+  const evMon=new Map();evS.forEach((e,k)=>{const m=e.d.slice(0,7);evMon.set(m,(evMon.get(m)||'')+cdInfMarkOf(k));});
+  let mt=`<table class="cd-bk-tbl">${cdInfHead('월')}<tbody>`;
+  mon.forEach(r=>{const mk=evMon.get(r.ym);mt+=`<tr${mk?' style="background:#fff1f2"':''}><td style="white-space:nowrap;font-weight:700">${r.ym}${mk?` <span style="color:#d1182b">${mk}</span>`:''}</td>${cdInfCells(r.stat)}</tr>`;});
+  const T=cdInfStat(list,today);
+  mt+=`<tr style="font-weight:800;background:#f8f9fc"><td>전체</td>${cdInfCells(T)}</tr></tbody></table>`;
+  document.getElementById('cdInfMonthly').innerHTML=mt;
+  cdInfRenderChart(mon,evS);
+}
+function cdInfRenderChart(mon,evS){
+  const cv=document.getElementById('cdInfChartCv');if(!cv||typeof Chart==='undefined')return;
+  if(cdInfChart){cdInfChart.destroy();cdInfChart=null;}
+  const labels=mon.map(r=>r.ym),pc=v=>v==null?null:+(v*100).toFixed(2);
+  const marks=evS.map((e,k)=>({i:labels.indexOf(e.d.slice(0,7)),lab:cdInfMarkOf(k)+' '+e.d.slice(2).replace(/-/g,'.')})).filter(m=>m.i>=0);
+  const plug={id:'cdInfEv',afterDatasetsDraw(ch){const{ctx,chartArea:a,scales:{x}}=ch;marks.forEach((m,k)=>{const px=x.getPixelForValue(m.i);
+    ctx.save();ctx.strokeStyle='#d1182b';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(px,a.top);ctx.lineTo(px,a.bottom);ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle='#d1182b';ctx.font='bold 11px sans-serif';ctx.fillText(m.lab,px+4,a.top+12+(k%2)*13);ctx.restore();});}};
+  cdInfChart=new Chart(cv,{
+    data:{labels,datasets:[
+      {type:'bar',label:'최초 계약수',data:mon.map(r=>r.stat.n),backgroundColor:'rgba(148,163,184,.35)',yAxisID:'y2',order:3},
+      {type:'line',label:'취소율(현재)',data:mon.map(r=>pc(cdInfTot(r.stat))),borderColor:'#4361ee',backgroundColor:'#4361ee',tension:.25,spanGaps:true,order:1},
+      {type:'line',label:'예상 최종 취소율',data:mon.map(r=>pc(cdInfEst(r.stat))),borderColor:'#f0920e',backgroundColor:'#f0920e',borderDash:[5,4],tension:.25,spanGaps:true,order:1},
+      {type:'line',label:'30일 안 취소율',data:mon.map(r=>pc(cdInfRate(r.stat.N[30].x,r.stat.N[30].m))),borderColor:'#2ec4b6',backgroundColor:'#2ec4b6',tension:.25,spanGaps:true,order:2},
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{datalabels:{display:false},legend:{position:'bottom'},tooltip:{callbacks:{label:x=>x.dataset.yAxisID==='y2'?`${x.dataset.label}: ${(x.parsed.y||0).toLocaleString()}건`:`${x.dataset.label}: ${x.parsed.y==null?'-':x.parsed.y.toFixed(1)+'%'}`}}},
+      scales:{y:{beginAtZero:true,ticks:{callback:v=>v+'%'}},y2:{position:'right',beginAtZero:true,grid:{display:false},ticks:{callback:v=>v.toLocaleString()}}}},
+    plugins:[plug]
+  });
+}
+async function cdInfDownloadExcel(){
+  const wb=XLSX.utils.book_new();let added=0;
+  for(const [id,label] of [['cdInfSeg','구간별'],['cdInfBA','전후 같은 기간'],['cdInfMonthly','월별']]){
+    const tbls=document.querySelectorAll(`#${id} table`);
+    tbls.forEach((tbl,k)=>{if(!tbl.rows.length)return;const ws=XLSX.utils.table_to_sheet(tbl);cdStyleWs(ws,tbl);XLSX.utils.book_append_sheet(wb,ws,k?`${label}_증감`:label);added++;});
+  }
+  if(!added){alert('다운로드할 표가 없습니다.');return;}
+  const fname=`취소율_변곡점비교_${cdInfProduct}_${cdInfIso(new Date()).replace(/-/g,'')}.xlsx`;
+  const wbBuf=XLSX.write(wb,{bookType:'xlsx',type:'array',bookSST:true});
+  try{
+    const zip=await JSZip.loadAsync(wbBuf);
+    for(const path of Object.keys(zip.files)){if(path.startsWith('xl/worksheets/sheet')&&path.endsWith('.xml')){const xml=await zip.file(path).async('string');zip.file(path,xml.replace(/<sheetView /g,'<sheetView showGridLines="0" '));}}
+    const blob=await zip.generateAsync({type:'blob'});
+    const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=fname;a.click();URL.revokeObjectURL(url);
+  }catch(e){console.error(e);XLSX.writeFile(wb,fname);}
+}
+// 과거 파일은 필요한 6열만 남겨 저장(메모리·동기화 용량). 고객키 없는 행은 버린다.
+function cdInfSlim(aoa){
+  const C=[CD_APP.customerKey,CD_APP.manager,CD_APP.applicationDate,CD_APP.classification,CD_APP.gift,CD_APP.returnDate];
+  const out=[aoa[0]||[]];
+  for(let i=1;i<aoa.length;i++){const r=aoa[i];if(!r||!str(r[CD_APP.customerKey]))continue;const o=[];for(const c of C)o[c]=r[c]!=null?r[c]:'';out.push(o);}
+  return out;
+}
+
 let cdEstMode=false;
 
 function cdToggleEst(){
@@ -7199,6 +7504,7 @@ async function cdDownloadExcel(){
   const sub=document.querySelector(`.cd-subtab[data-view="${v}"]`);
   const viewLabel=(sub?sub.textContent:v).replace(/"/g,'').trim();
   if(v==='bk-analysis')return cdBkDownloadExcel(viewLabel);
+  if(v==='inflect')return cdInfDownloadExcel();
   const idOf=dim=> v==='all'?`cd${dim}Table`:`cd${dim}-${v}`;
   const dims=[['Monthly','월별 취소율'],['Weekly','주차별 취소율'],['Center','센터별 취소율'],['Product','종류별 취소율'],['Person','개인별 취소율']];
   const wb=XLSX.utils.book_new();let added=0;

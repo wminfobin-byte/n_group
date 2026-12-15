@@ -1,0 +1,81 @@
+// node --test tests/cd_inf.test.mjs — WM 취소율 「변곡점 비교」 순수 계산 (==CD-INF-CORE== 블록)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+function grab(sig) {
+  const a = html.indexOf(sig); assert.ok(a >= 0, sig + ' 없음');
+  let i = html.indexOf('{', a), depth = 0;
+  for (; i < html.length; i++) { const c = html[i]; if (c === '{') depth++; else if (c === '}' && --depth === 0) break; }
+  return html.slice(a, i + 1);
+}
+const a = html.indexOf('// ==CD-INF-CORE-BEGIN=='), b = html.indexOf('// ==CD-INF-CORE-END==');
+assert.ok(a > 0 && b > a, 'CD-INF-CORE 블록 없음');
+export const code = ['const CD_APP=' + grab('const CD_APP=').slice('const CD_APP='.length) + ';',
+  grab('function str('), grab('function parseDate('), grab('function cdClassifyProduct('), html.slice(a, b)].join('\n');
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
+const { C } = ctx;
+const row = (k, app, cls, rt) => { const r = []; r[3] = k; r[13] = '코디'; r[15] = app; r[16] = cls || 'japer24'; r[22] = ''; r[42] = rt || ''; return r; };
+const file = (rows, t, name) => ({ uploadTime: t || 1, fileName: name || 'f', data: [[], ...rows] });
+const D = s => C.cdInfDay(new Date(s + 'T00:00:00'));
+
+test('일본어 매체코드 안에 tw가 섞여도 일본어', () => {
+  assert.equal(C.cdClassifyProduct('rental_M_navergfa_sfv_Japer24_jitwo_V15-01', ''), '일본어');
+  assert.equal(C.cdClassifyProduct('rental_M_Twallet_popup_Japer24_twpj1_V15-01', ''), '일본어');
+  assert.equal(C.cdClassifyProduct('rental_O_jasoseol_main_TW25_MB1_V136-01', ''), '더위크');
+  assert.equal(C.cdClassifyProduct('rental_O_gunja_gunja25', ''), '결합');
+});
+
+test('판정 = 취소율 탭: 일마감 반품 제외 / 전체기간에 없음 = 배송전취소 / 반품일 = 취소', () => {
+  const daily = [file([row('A', '2025-01-10'), row('B', '2025-01-10'), row('C', '2025-01-10 18:00:00'), row('D', '2025-01-10', '', '2025-01-11')])];
+  const full = [file([row('A', '2025-01-10'), row('C', '2025-01-10 18:00:00', '', '2025-01-25 00:00:00'), row('D', '2025-01-10')])];
+  const L = C.cdInfContracts([daily, []], [full, []]);
+  const by = Object.fromEntries(L.map(c => [c.ck, c]));
+  assert.equal(L.length, 3);                 // D = 일마감 반품 → 제외
+  assert.equal(by.A.status, '유지');
+  assert.equal(by.B.status, '배송전취소');
+  assert.equal(by.C.status, '취소'); assert.equal(by.C.cancelDays, 15);
+});
+
+test('과거 묶음과 지금 묶음을 합친다 — 과거 일마감 계약은 과거 전체기간으로 판정', () => {
+  const L = C.cdInfContracts([[file([row('P', '2024-12-01')])], [file([row('N', '2026-02-01')])]],
+    [[file([row('P', '2024-12-01', '', '2024-12-20')])], [file([row('N', '2026-02-01')])]]);
+  const by = Object.fromEntries(L.map(c => [c.ck, c.status]));
+  assert.deepEqual(by, { P: '취소', N: '유지' });
+});
+
+test('N일 안 취소율: 신청 후 N일 지난 계약만 모수, 배송전취소는 포함', () => {
+  const today = D('2025-03-01');
+  const L = [
+    { day: D('2025-01-01'), status: '취소', cancelDays: 10 },
+    { day: D('2025-01-01'), status: '취소', cancelDays: 40 },
+    { day: D('2025-01-01'), status: '배송전취소', cancelDays: null },
+    { day: D('2025-01-01'), status: '유지', cancelDays: null },
+    { day: D('2025-02-20'), status: '유지', cancelDays: null },   // 9일 — 14일 모수 밖
+  ];
+  const s = C.cdInfStat(L, today);
+  assert.equal(s.n, 5); assert.equal(s.px, 1); assert.equal(s.cx, 2);
+  assert.deepEqual({ ...s.N[14] }, { m: 4, x: 2 });
+  assert.deepEqual({ ...s.N[30] }, { m: 4, x: 2 });
+  assert.deepEqual({ ...s.N[60] }, { m: 0, x: 0 });   // 1/1 → 3/1 = 59일
+});
+
+test('구간: 변곡점 당일은 후 구간, 데이터 범위 밖 변곡점은 건너뜀', () => {
+  const today = D('2025-12-31');
+  const L = ['2025-01-01', '2025-01-31', '2025-02-01', '2025-03-15'].map(d => ({ day: D(d), status: '유지', cancelDays: null }));
+  const segs = C.cdInfSegments(L, [{ d: '2025-02-01', t: 'x' }, { d: '2024-01-01', t: 'old' }], today);
+  assert.equal(segs.length, 2);
+  assert.equal(segs[0].s, '2025-01-01'); assert.equal(segs[0].e, '2025-01-31'); assert.equal(segs[0].stat.n, 2);
+  assert.equal(segs[1].s, '2025-02-01'); assert.equal(segs[1].e, '2025-03-15'); assert.equal(segs[1].stat.n, 2);
+  assert.equal(segs[1].ev, 1);   // 정렬된 변곡점 목록에서 2번째(2024 것이 먼저)
+});
+
+test('전후 같은 기간: 직전 W일 vs 당일부터 W일', () => {
+  const today = D('2025-12-31');
+  const L = ['2025-01-02', '2025-01-31', '2025-02-01', '2025-03-02', '2025-03-03'].map(d => ({ day: D(d), status: '유지', cancelDays: null }));
+  const [w] = C.cdInfWindows(L, [{ d: '2025-02-01', t: '' }], 30, today);
+  assert.equal(w.bS, '2025-01-02'); assert.equal(w.bE, '2025-01-31'); assert.equal(w.before.n, 2);
+  assert.equal(w.aS, '2025-02-01'); assert.equal(w.aE, '2025-03-02'); assert.equal(w.after.n, 2);
+});
