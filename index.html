@@ -271,6 +271,7 @@ tr.row-h td{background:var(--gh-light)}
 .cd-subtab{padding:8px 20px;border-radius:8px;font-size:14px;font-weight:600;color:var(--gray);cursor:pointer;background:#f0f2f5;transition:.15s}
 .cd-subtab:hover{background:#e0e3e8}
 .cd-subtab.active{background:var(--primary);color:#fff}
+.cdinf-drow>td{background:#f8f9fc}   /* 증감 행 — tr 배경은 캡쳐 때 rowspan 칸을 덮어서 칸에 칠한다 */
 
 /* Cancel Dashboard — Layout */
 #page-cancel-dash .container,
@@ -1699,7 +1700,8 @@ tr.vc-left:hover{opacity:.75}
     </div>
     <div id="cdInfViewPd" class="hidden">
       <div class="table-section"><h3>비교할 기간</h3><div id="cdInfPdEdit"></div></div>
-      <div class="table-section"><h3>기간별 취소율 <span class="table-sub">직접 정한 기간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div id="cdInfPdChartWrap" class="hidden" style="height:320px;margin-bottom:12px"><canvas id="cdInfPdChartCv"></canvas></div><div class="cd-wide-table" id="cdInfPd"></div></div>
+      <div class="table-section"><h3>구간별 취소율 <span class="table-sub">직접 정한 기간</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div id="cdInfPdChartWrap" class="hidden" style="height:320px;margin-bottom:12px"><canvas id="cdInfPdChartCv"></canvas></div><div class="cd-wide-table" id="cdInfPd"></div></div>
+      <div class="table-section"><h3>기간 전후 같은 기간 비교 <span class="table-sub">기간과 같은 일수의 바로 앞·바로 뒤</span><button class="cd-quick-btn cdinf-nocap" style="float:right;font-size:12px;padding:4px 12px" onclick="cdInfCapture(this)">캡쳐</button></h3><div class="cd-wide-table" id="cdInfPdBA"></div></div>
     </div>
   </div>
 </div>
@@ -7236,6 +7238,23 @@ function cdInfPeriods(list,periods,today){
     return{i,s,e,t:p.t,bad:false,cut:!!(max&&e>max),days,stat:cdInfStat(L,today)};
   });
 }
+// 기간 전후 같은 기간: 기간 길이(L일)만큼 바로 앞(시작−L ~ 시작−1)과 바로 뒤(종료+1 ~ 종료+L)를 잘라 비교.
+// 뒤 구간은 데이터 마지막 신청일에서 자르고(cut), 아예 없으면 after=null. 잘못된 기간은 bad.
+function cdInfAround(list,periods,today){
+  let max='';for(const c of list){if(c.day){const d=cdInfIso(c.day);if(d>max)max=d;}}
+  const ok=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');
+  const add=(iso,n)=>cdInfIso(new Date(new Date(iso+'T00:00:00').getTime()+n*864e5));
+  const inR=(c,a,b)=>{if(!c.day)return false;const d=cdInfIso(c.day);return d>=a&&d<=b;};
+  const st=(a,b)=>cdInfStat(list.filter(c=>inR(c,a,b)),today);
+  return periods.map((p,i)=>{
+    const s=p.s,e=p.e;
+    if(!ok(s)||!ok(e)||s>e)return{i,s,e,t:p.t,bad:true};
+    const L=Math.round((new Date(e+'T00:00:00')-new Date(s+'T00:00:00'))/864e5)+1;
+    const bS=add(s,-L),bE=add(s,-1),aS=add(e,1);let aE=add(e,L),cut=false;
+    if(max&&aE>max){aE=max;cut=true;}
+    return{i,s,e,t:p.t,bad:false,L,bS,bE,aS,aE,cut,before:st(bS,bE),cur:st(s,e),after:aS<=aE?st(aS,aE):null};
+  });
+}
 // ==CD-INF-CORE-END==
 
 let cdInfProduct='일본어',cdInfWin=90,cdInfChart=null,cdInfPdChart=null,cdInfCache=null,cdInfSub='ev',cdInfPdBase='prev';
@@ -7340,6 +7359,31 @@ function cdInfRenderPeriods(list,today){
   }
   box.innerHTML=t;
   cdInfRenderPdChart(ok);
+  cdInfRenderPdAround(list,pl,today);
+}
+// 기간 전후 같은 기간 비교 — 기간마다 전 / 기간 / 후 + 증감(기간−전, 후−기간)
+function cdInfRenderPdAround(list,pl,today){
+  const box=document.getElementById('cdInfPdBA');if(!box)return;
+  if(!pl.length){box.innerHTML='<div class="cd-bk-cap">기간을 추가하면 여기에 표가 나옵니다.</div>';return;}
+  const esc=v=>String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const W=7+CD_INF_NS.length*2;
+  const dRow=(lab,b,a)=>`<tr class="cdinf-drow"><td>${lab}</td><td></td>${a&&b?`<td>${a.n-b.n>0?'+':''}${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
+    cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
+    CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join(''):`<td colspan="${W}"></td>`}</tr>`;
+  const rs=cdInfAround(list,pl,today);
+  let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">구분</th><th rowspan="2">시작 ~ 종료</th>')}<tbody>`;
+  rs.forEach(r=>{
+    const lab=`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
+    if(r.bad){t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${lab}</td><td colspan="${W+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
+    t+=`<tr><td rowspan="5" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}<div style="color:#94a3b8;font-weight:600;font-size:11px;margin-top:2px">${r.L}일</div></td>`+
+      `<td style="background:#eef2ff">전</td><td style="white-space:nowrap">${r.bS} ~ ${r.bE}</td>${cdInfCells(r.before)}</tr>`;
+    t+=`<tr><td style="background:#fef9c3;font-weight:700">기간</td><td style="white-space:nowrap">${r.s} ~ ${r.e}</td>${cdInfCells(r.cur)}</tr>`;
+    t+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${r.after?`${r.aS} ~ ${r.aE}${r.cut?' *':''}`:'-'}</td>${r.after?cdInfCells(r.after):`<td colspan="${W}">데이터 없음</td>`}</tr>`;
+    t+=dRow('기간−전',r.before,r.cur)+dRow('후−기간',r.cur,r.after);
+  });
+  t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">전 = 기간과 같은 일수의 바로 앞, 후 = 바로 뒤. 빨강 = 취소율 상승, 초록 = 하락.'+
+    (rs.some(r=>r.cut)?' * 데이터 마지막 신청일까지라 \'후\'가 기간보다 짧습니다.':'')+' 최근 구간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
+  box.innerHTML=t;
 }
 // 섹션 캡쳐 — 버튼이 든 .table-section을 PNG로. 표가 화면보다 넓으면 표 폭으로 넓혀 잘리지 않게(pvCapture 방식),
 //  제목 아래에 제품·기준일을 잠깐 넣어 찍고, 버튼(cdinf-nocap)은 빼고 찍는다.
@@ -7461,7 +7505,7 @@ function cdRenderInflect(){
     bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before)}</tr>`;
     bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after):`<td colspan="${7+CD_INF_NS.length*2}">데이터 없음</td>`}</tr>`;
     const a=w.after,b=w.before;
-    bt+=`<tr style="background:#f8f9fc"><td>증감</td><td></td>${a?`<td>${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
+    bt+=`<tr class="cdinf-drow"><td>증감</td><td></td>${a?`<td>${cdNum(a.n-b.n)}</td><td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
       cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
       CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join(''):`<td colspan="${7+CD_INF_NS.length*2}"></td>`}</tr>`;
   });
@@ -7502,7 +7546,7 @@ function cdInfRenderChart(mon,evS){
 }
 async function cdInfDownloadExcel(){
   const wb=XLSX.utils.book_new();let added=0;
-  for(const [id,label] of (cdInfSub==='pd'?[['cdInfPd','기간별']]:[['cdInfSeg','구간별'],['cdInfBA','전후 같은 기간'],['cdInfMonthly','월별']])){
+  for(const [id,label] of (cdInfSub==='pd'?[['cdInfPd','구간별'],['cdInfPdBA','기간 전후 같은 기간']]:[['cdInfSeg','구간별'],['cdInfBA','전후 같은 기간'],['cdInfMonthly','월별']])){
     const tbls=document.querySelectorAll(`#${id} table`);
     tbls.forEach((tbl,k)=>{if(!tbl.rows.length)return;const ws=XLSX.utils.table_to_sheet(tbl);cdStyleWs(ws,tbl);XLSX.utils.book_append_sheet(wb,ws,k?`${label}_증감`:label);added++;});
   }

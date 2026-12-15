@@ -15,7 +15,7 @@ assert.ok(a > 0 && b > a, 'CD-INF-CORE 블록 없음');
 export const code = ['const CD_APP=' + grab('const CD_APP=').slice('const CD_APP='.length) + ';',
   grab('function str('), grab('function parseDate('), grab('function cdClassifyProduct('), html.slice(a, b)].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
+vm.runInContext(code + ';this.C={cdInfContracts,cdInfStat,cdInfSegments,cdInfWindows,cdInfMonthly,cdInfPeriods,cdInfAround,cdInfEstimate,cdClassifyProduct,cdInfDay};', ctx);
 const { C } = ctx;
 const row = (k, app, cls, rt) => { const r = []; r[3] = k; r[13] = '코디'; r[15] = app; r[16] = cls || 'japer24'; r[22] = ''; r[42] = rt || ''; return r; };
 const file = (rows, t, name) => ({ uploadTime: t || 1, fileName: name || 'f', data: [[], ...rows] });
@@ -100,4 +100,18 @@ test('직접 정한 기간: 양끝 포함, 겹쳐도 각자, 잘못된 날짜·�
   assert.equal(R[0].stat.cx, 1); assert.equal(R[1].stat.px, 1);
   assert.equal(R[0].days, 31); assert.equal(R[0].cut, false);
   assert.equal(R[2].cut, true); assert.equal(R[2].days, 10);   // 3/1~3/10(데이터 마지막 신청일)
+});
+
+test('기간 전후 같은 기간: 기간 길이만큼 바로 앞·뒤, 뒤는 데이터 끝에서 자름', () => {
+  const today = D('2025-06-01');
+  const L = ['2025-01-05', '2025-01-12', '2025-01-15', '2025-01-20', '2025-01-28', '2025-02-01']
+    .map(d => ({ day: D(d), status: '유지', cancelDays: null }));
+  const [r] = C.cdInfAround(L, [{ s: '2025-01-11', e: '2025-01-20', t: '' }], today);   // 10일
+  assert.equal(r.L, 10);
+  assert.deepEqual([r.bS, r.bE, r.aS, r.aE], ['2025-01-01', '2025-01-10', '2025-01-21', '2025-01-30']);
+  assert.deepEqual([r.before.n, r.cur.n, r.after.n], [1, 3, 1]);
+  assert.equal(r.cut, false);
+  const [q] = C.cdInfAround(L, [{ s: '2025-01-21', e: '2025-01-30', t: '' }], today);
+  assert.equal(q.cut, true); assert.equal(q.aE, '2025-02-01'); assert.equal(q.after.n, 1);
+  assert.equal(C.cdInfAround(L, [{ s: '2025-02-02', e: '2025-02-05' }], today)[0].after, null);
 });
