@@ -350,6 +350,10 @@ tr.row-h td{background:var(--gh-light)}
 .cd-wide-table td,.cd-wide-table th{border-left:1px solid #e8e8e8}
 .cd-wide-table td:first-child,.cd-wide-table th:first-child{border-left:none}
 .cd-wide-table table.cd-bk-tbl{min-width:0}
+/* 일본어 취소율 — 좌우 스크롤 없이 한 화면에(2026-12-16): 여백을 줄이고 머리글·기간 칸은 줄바꿈 */
+#page-cancel-inflect .cd-wide-table th,#page-cancel-inflect .cd-wide-table td{padding:6px 5px;font-size:12px}
+#page-cancel-inflect .cd-wide-table th{font-size:11px;white-space:normal;word-break:keep-all;line-height:1.3}
+#page-cancel-inflect .cd-wide-table td.cdinf-wrap{white-space:normal;word-break:keep-all;min-width:92px}
 .cd-bk-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;font-size:12px;color:#475569}
 .cd-bk-ctl input[type=date],.cd-bk-ctl select{padding:4px 8px;font-size:12px;font-weight:600;border:1px solid #cbd5e1;border-radius:6px}
 .cd-bk-cap{font-size:12px;color:#64748b;margin:0 0 10px}
@@ -7439,9 +7443,9 @@ function cdInfRenderPeriods(list,today){
   const lab=r=>`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
   let t=`<table class="cd-bk-tbl">${cdInfHead('기간','<th rowspan="2">시작 ~ 종료</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   rs.forEach(r=>{
-    const nm=`<td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab(r)}</td>`;
+    const nm=`<td class="text-left" style="padding-left:10px;font-weight:700;min-width:120px;max-width:180px;white-space:normal">${lab(r)}</td>`;
     if(r.bad){t+=`<tr>${nm}<td>${esc(r.s)||'?'} ~ ${esc(r.e)||'?'}</td><td colspan="${cdInfW()+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
-    t+=`<tr>${nm}<td style="white-space:nowrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat,cdInfImm(r.e))}</tr>`;});
+    t+=`<tr>${nm}<td class="cdinf-wrap">${r.s} ~ ${r.e}${r.cut?' *':''}</td><td>${r.days}</td><td>${r.days?(r.stat.n/r.days).toFixed(1):'-'}</td>${cdInfCells(r.stat,cdInfImm(r.e))}</tr>`;});
   t+='</tbody></table>';
   if(rs.some(r=>r.cut))t+=`<div class="cd-bk-cap" style="margin-top:6px">* 종료일이 데이터 마지막 ${cdInfDayWord()}보다 뒤라 마지막 ${cdInfDayWord()}까지만 들어 있습니다(일수·일평균도 그 기준).</div>`;
   const ok=rs.filter(r=>!r.bad);
@@ -7470,10 +7474,10 @@ function cdInfRenderPdAround(list,pl,today){
   rs.forEach(r=>{
     const lab=`${r.i+1}. ${esc(r.t)||`${r.s} ~ ${r.e}`}`;
     if(r.bad){t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${lab}</td><td colspan="${W+2}" style="color:#dc2626">날짜를 확인하세요 (비었거나 시작일이 종료일보다 늦음)</td></tr>`;return;}
-    t+=`<tr><td rowspan="5" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}<div style="color:#94a3b8;font-weight:600;font-size:11px;margin-top:2px">${r.L}일</div></td>`+
-      `<td style="background:#eef2ff">전</td><td style="white-space:nowrap">${r.bS} ~ ${r.bE}</td>${cdInfCells(r.before,cdInfImm(r.bE))}</tr>`;
-    t+=`<tr><td style="background:#fef9c3;font-weight:700">기간</td><td style="white-space:nowrap">${r.s} ~ ${r.e}</td>${cdInfCells(r.cur,cdInfImm(r.e))}</tr>`;
-    t+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${r.after?`${r.aS} ~ ${r.aE}${r.cut?' *':''}`:'-'}</td>${r.after?cdInfCells(r.after,cdInfImm(r.aE)):`<td colspan="${W}">데이터 없음</td>`}</tr>`;
+    t+=`<tr><td rowspan="5" class="text-left" style="padding-left:10px;font-weight:700;min-width:120px;max-width:180px;white-space:normal">${lab}<div style="color:#94a3b8;font-weight:600;font-size:11px;margin-top:2px">${r.L}일</div></td>`+
+      `<td style="background:#eef2ff">전</td><td class="cdinf-wrap">${r.bS} ~ ${r.bE}</td>${cdInfCells(r.before,cdInfImm(r.bE))}</tr>`;
+    t+=`<tr><td style="background:#fef9c3;font-weight:700">기간</td><td class="cdinf-wrap">${r.s} ~ ${r.e}</td>${cdInfCells(r.cur,cdInfImm(r.e))}</tr>`;
+    t+=`<tr><td style="background:#ecfdf5">후</td><td class="cdinf-wrap">${r.after?`${r.aS} ~ ${r.aE}${r.cut?' *':''}`:'-'}</td>${r.after?cdInfCells(r.after,cdInfImm(r.aE)):`<td colspan="${W}">데이터 없음</td>`}</tr>`;
     t+=dRow('기간−전',r.before,r.cur)+dRow('후−기간',r.cur,r.after);
   });
   t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">전 = 기간과 같은 일수의 바로 앞, 후 = 바로 뒤. 빨강 = 취소율 상승·계약률 하락, 초록 = 반대.'+
@@ -7636,7 +7640,7 @@ function cdRenderInflect(){
   let st=`<table class="cd-bk-tbl">${cdInfHead('구간','<th rowspan="2">기간</th><th rowspan="2">일수</th><th rowspan="2">일평균<br>계약</th>')}<tbody>`;
   segs.forEach((g,i)=>{
     const lab=g.ev<0?'첫 변곡점 전':`${cdInfMarkOf(g.ev)} ${evDisp[g.ev].t||evDisp[g.ev].d}`;
-    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:260px;white-space:normal">${lab}</td><td style="white-space:nowrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat,cdInfImm(g.e))}</tr>`;
+    st+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;min-width:120px;max-width:180px;white-space:normal">${lab}</td><td class="cdinf-wrap">${g.s} ~ ${g.e}</td><td>${g.days}</td><td>${(g.stat.n/g.days).toFixed(1)}</td>${cdInfCells(g.stat,cdInfImm(g.e))}</tr>`;
   });
   document.getElementById('cdInfSeg').innerHTML=st+'</tbody></table>';
   // 직전 구간 대비 증감 (90일 안·예상 최종)
@@ -7653,8 +7657,8 @@ function cdRenderInflect(){
   bt+=`<table class="cd-bk-tbl">${cdInfHead('변곡점','<th rowspan="2">전/후</th><th rowspan="2">기간</th>')}<tbody>`;
   wins.forEach((w,k)=>{
     const lab=`${cdInfMarkOf(k)} ${w.ev.t||w.ev.d}`;
-    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:200px;max-width:240px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td style="white-space:nowrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before,cdInfImm(w.bE))}</tr>`;
-    bt+=`<tr><td style="background:#ecfdf5">후</td><td style="white-space:nowrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after,cdInfImm(w.aE)):`<td colspan="${cdInfW()}">데이터 없음</td>`}</tr>`;
+    bt+=`<tr><td rowspan="3" class="text-left" style="padding-left:10px;font-weight:700;min-width:120px;max-width:180px;white-space:normal">${lab}</td><td style="background:#eef2ff">전</td><td class="cdinf-wrap">${w.bS} ~ ${w.bE}</td>${cdInfCells(w.before,cdInfImm(w.bE))}</tr>`;
+    bt+=`<tr><td style="background:#ecfdf5">후</td><td class="cdinf-wrap">${w.after?`${w.aS} ~ ${w.aE}${w.cut?' *':''}`:'-'}</td>${w.after?cdInfCells(w.after,cdInfImm(w.aE)):`<td colspan="${cdInfW()}">데이터 없음</td>`}</tr>`;
     const a=w.after,b=w.before;
     bt+=`<tr class="cdinf-drow"><td>증감</td><td></td>${a?cdInfDeltaCells(b,a):`<td colspan="${cdInfW()}"></td>`}</tr>`;
   });
