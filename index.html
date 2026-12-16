@@ -7446,10 +7446,11 @@ function cdInfRenderPeriods(list,today){
   const ok=rs.filter(r=>!r.bad);
   if(ok.length>1){
     t+=`<div class="cd-bk-ctl" style="margin-top:14px">증감 기준 <select onchange="cdInfSetPdBase(this.value)"><option value="prev"${cdInfPdBase==='prev'?' selected':''}>바로 위 기간 대비</option><option value="first"${cdInfPdBase==='first'?' selected':''}>첫 기간 대비</option></select></div>`;
-    t+=`<table class="cd-bk-tbl" style="margin-top:6px"><thead><tr><th>기간</th><th>DB수</th><th>계약수</th><th>계약률</th><th>유지 계약률</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
+    t+=`<table class="cd-bk-tbl" style="margin-top:6px"><thead><tr><th>기간</th><th>DB수</th><th>계약수</th><th>계약률</th><th>실계약수</th><th>계약유지율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}<th>취소수</th><th>취소율(현재)</th><th>예상 취소수</th><th>예상 최종 취소율</th></tr></thead><tbody>`;
     for(let k=1;k<ok.length;k++){const base=cdInfPdBase==='first'?ok[0]:ok[k-1],b=base.stat,a=ok[k].stat;
-      t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:300px;white-space:normal">${lab(ok[k])} <span style="color:#94a3b8;font-weight:600">vs ${base.i+1}</span></td><td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
-        CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`</tr>`;}
+      t+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700;max-width:300px;white-space:normal">${lab(ok[k])} <span style="color:#94a3b8;font-weight:600">vs ${base.i+1}</span></td><td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}<td>${cdInfSgn(cdInfReal(a)-cdInfReal(b))}</td>${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}`+
+        CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+
+        `<td>${cdInfSgn((a.px+a.cx)-(b.px+b.cx))}</td>${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}<td>${cdInfSgn(cdInfEstN(a)-cdInfEstN(b))}</td>${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}</tr>`;}
     t+='</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승·계약률 하락, 초록 = 반대. 최근 기간은 현재 취소율이 낮게 보이므로 N일 안·예상 취소율로 비교하세요.</div>';
   }
   box.innerHTML=t;
@@ -7552,29 +7553,31 @@ function cdInfPct(v){return v==null?'-':pct2(v);}
 function cdInfDeltaTd(b,a,good){if(b==null||a==null)return'<td>-</td>';const d=(a-b)*100,col=Math.abs(d)<0.05?'#64748b':(d>0)!==!!good?'#dc2626':'#16a34a';return `<td style="color:${col};font-weight:800">${d>0?'+':''}${d.toFixed(1)}%p</td>`;}
 function cdInfTot(s){return cdInfRate(s.px+s.cx,s.n);}
 function cdInfCr(s){return cdInfRate(s.n,s.db);}                 // 계약률 = 계약수 ÷ DB수
-function cdInfKr(s){return cdInfRate(s.n-s.px-s.cx,s.db);}       // 유지 계약률 = (계약 − 배송전 − 배송후) ÷ DB수
-function cdInfW(){return 10+CD_INF_NS.length*2;}                 // cdInfCells 칸 수
+function cdInfReal(s){return s.n-s.px-s.cx;}                     // 실계약수 = 계약수 − 배송전 − 배송후 취소
+function cdInfKr(s){return cdInfRate(cdInfReal(s),s.db);}         // 계약유지율 = 실계약수 ÷ DB수
+function cdInfEstN(s){return Math.round(s.px+s.cx+s.est);}       // 예상 취소수 = 지금까지 취소 + 앞으로 나올 예상 취소(반올림)
+function cdInfW(){return 13+CD_INF_NS.length*2;}                 // cdInfCells 칸 수
 function cdInfSgn(v){return (v>0?'+':'')+cdNum(v);}
 // 증감 행 칸 (cdInfCells와 같은 칸 배치) — b 전, a 후
 function cdInfDeltaCells(b,a){
-  return `<td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}`+
+  return `<td>${cdInfSgn(a.db-b.db)}</td><td>${cdInfSgn(a.n-b.n)}</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}<td>${cdInfSgn(cdInfReal(a)-cdInfReal(b))}</td>${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}`+
     `<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.px,b.n),cdInfRate(a.px,a.n))}<td class="cd-sep"></td>${cdInfDeltaTd(cdInfRate(b.cx,b.n),cdInfRate(a.cx,a.n))}`+
-    cdInfDeltaTd(cdInfTot(b),cdInfTot(a)).replace('<td','<td class="cd-sep"')+cdInfDeltaTd(cdInfEst(b),cdInfEst(a))+
-    CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('');
+    CD_INF_NS.map(N=>'<td class="cd-sep"></td>'+cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+
+    `<td class="cd-sep">${cdInfSgn((a.px+a.cx)-(b.px+b.cx))}</td>${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}<td>${cdInfSgn(cdInfEstN(a)-cdInfEstN(b))}</td>${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`;
 }
 function cdInfEst(s){return cdInfRate(s.px+s.cx+s.est,s.n);}
 function cdInfNCells(s){return CD_INF_NS.map(N=>{const b=s.N[N];const r=cdInfRate(b.x,b.m),part=b.m<s.n;
   return `<td class="cd-sep">${b.m?cdNum(b.x):'-'}</td><td style="font-weight:700;color:${r==null?'inherit':cdRateColor(r)}" title="모수 ${cdNum(b.m)}건 (신청 후 ${N}일 지난 계약${part?` — 전체 ${cdNum(s.n)}건 중`:''})">${cdInfPct(r)}${part&&b.m?'<span style="color:#94a3b8">*</span>':''}</td>`;}).join('');}
 function cdInfHead(first,extra){
-  return `<thead><tr><th rowspan="2">${first}</th>${extra||''}<th rowspan="2">DB수</th><th rowspan="2">계약수</th><th rowspan="2">계약률</th><th rowspan="2">유지<br>계약률</th><th colspan="2" class="cd-sep">배송전 취소</th><th colspan="2" class="cd-sep">배송후 취소</th>`+
-    `<th rowspan="2" class="cd-sep">취소율<br>(현재)</th><th rowspan="2">예상 최종<br>취소율</th>`+
-    CD_INF_NS.map(N=>`<th colspan="2" class="cd-sep">${N}일 안 취소율</th>`).join('')+`</tr>`+
+  return `<thead><tr><th rowspan="2">${first}</th>${extra||''}<th rowspan="2">DB수</th><th rowspan="2">계약수</th><th rowspan="2">계약률</th><th rowspan="2">실계약수</th><th rowspan="2">계약<br>유지율</th><th colspan="2" class="cd-sep">배송전 취소</th><th colspan="2" class="cd-sep">배송후 취소</th>`+
+    CD_INF_NS.map(N=>`<th colspan="2" class="cd-sep">${N}일 안 취소율</th>`).join('')+
+    `<th rowspan="2" class="cd-sep">취소수</th><th rowspan="2">취소율<br>(현재)</th><th rowspan="2">예상<br>취소수</th><th rowspan="2">예상 최종<br>취소율</th></tr>`+
     `<tr><th class="cd-sep">건수</th><th>비율</th><th class="cd-sep">건수</th><th>비율</th>`+CD_INF_NS.map(()=>`<th class="cd-sep">취소수</th><th>취소율</th>`).join('')+`</tr></thead>`;
 }
 function cdInfCells(s,imm){
   const t=cdInfTot(s),e=cdInfEst(s),cr=cdInfCr(s),kr=cdInfKr(s),st=imm?'<span style="color:#94a3b8">*</span>':'';
-  return `<td>${s.db?cdNum(s.db):'-'}</td><td>${cdNum(s.n)}</td><td style="font-weight:800;color:#7c3aed">${cdInfPct(cr)}${cr!=null?st:''}</td><td style="font-weight:700">${cdInfPct(kr)}${kr!=null?st:''}</td><td class="cd-sep">${cdNum(s.px)}</td><td>${cdInfPct(cdInfRate(s.px,s.n))}</td><td class="cd-sep">${cdNum(s.cx)}</td><td>${cdInfPct(cdInfRate(s.cx,s.n))}</td>`+
-    `<td class="cd-sep" style="font-weight:800;color:${t==null?'inherit':cdRateColor(t)}">${cdInfPct(t)}</td><td style="font-weight:700;color:#b45309">${cdInfPct(e)}</td>`+cdInfNCells(s);
+  return `<td>${s.db?cdNum(s.db):'-'}</td><td>${cdNum(s.n)}</td><td style="font-weight:800;color:#7c3aed">${cdInfPct(cr)}${cr!=null?st:''}</td><td>${cdNum(cdInfReal(s))}</td><td style="font-weight:700">${cdInfPct(kr)}${kr!=null?st:''}</td><td class="cd-sep">${cdNum(s.px)}</td><td>${cdInfPct(cdInfRate(s.px,s.n))}</td><td class="cd-sep">${cdNum(s.cx)}</td><td>${cdInfPct(cdInfRate(s.cx,s.n))}</td>`+
+    cdInfNCells(s)+`<td class="cd-sep">${cdNum(s.px+s.cx)}</td><td style="font-weight:800;color:${t==null?'inherit':cdRateColor(t)}">${cdInfPct(t)}</td><td style="color:#b45309">${s.n?cdNum(cdInfEstN(s)):'-'}</td><td style="font-weight:700;color:#b45309">${cdInfPct(e)}</td>`;
 }
 function cdRenderInflect(){
   const box=document.getElementById('cdView-inflect');if(!box)return;
@@ -7598,7 +7601,7 @@ function cdRenderInflect(){
     `<div class="cd-bk-cap">`+(cdInfBasis==='dist'
       ?`<b>분배 기준</b> — 기간 안에 분배된 신규 DB와, 그 DB에 고객키로 붙은 계약(신청일 무관)으로 셉니다. 취소율도 그 계약으로 냅니다. 계약률 뒤 <b>*</b> = 분배 후 14일이 안 지난 DB가 있어 계약이 더 붙을 수 있음. `
       :`<b>발생 기준</b> — 계약은 신청일, DB는 분배일로 같은 기간에 일어난 것끼리 셉니다. `)+
-    `계약률 = 계약수 ÷ DB수, 유지 계약률 = (계약수 − 배송전 − 배송후 취소) ÷ DB수. 신규 DB = 재콜·IN·callback/tv_b·군자·관리자 제외. `+
+    `계약률 = 계약수 ÷ DB수, 실계약수 = 계약수 − 배송전 − 배송후 취소, 계약유지율 = 실계약수 ÷ DB수. 예상 취소수 = 지금까지 취소 + 앞으로 나올 예상 취소(예상 최종 취소율 × 계약수). 신규 DB = 재콜·IN·callback/tv_b·군자·관리자 제외. `+
     `취소율 = (배송전 취소 + 배송후 취소) ÷ 계약수 — WM 취소율 탭과 같은 판정. 조회기간 필터와 관계없이 전체 이력을 씁니다. `+
     `최근 계약은 아직 취소가 다 나오지 않아 <b>현재 취소율</b>이 낮게 보이므로, 구간끼리는 <b>N일 안 취소율</b>(신청 후 N일이 지난 계약만 모수, 배송전 취소는 날짜가 없어 모두 포함, <b>*</b> = 아직 N일이 안 지난 계약이 있어 지난 계약만으로 계산 — 칸에 마우스를 올리면 모수)이나 <b>예상 최종 취소율</b>(탭의 동일기간추정과 같은 식, 이 제품 계약만으로 계산)로 비교하세요.</div>`;
   const warns=[];
@@ -7634,10 +7637,10 @@ function cdRenderInflect(){
   document.getElementById('cdInfSeg').innerHTML=st+'</tbody></table>';
   // 직전 구간 대비 증감 (90일 안·예상 최종)
   if(segs.length>1){
-    let dt=`<table class="cd-bk-tbl" style="margin-top:10px"><thead><tr><th>변곡점</th><th>계약률</th><th>유지 계약률</th><th>취소율(현재)</th><th>예상 최종 취소율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}</tr></thead><tbody>`;
+    let dt=`<table class="cd-bk-tbl" style="margin-top:10px"><thead><tr><th>변곡점</th><th>계약률</th><th>계약유지율</th>${CD_INF_NS.map(N=>`<th>${N}일 안 취소율</th>`).join('')}<th>취소율(현재)</th><th>예상 최종 취소율</th></tr></thead><tbody>`;
     for(let i=1;i<segs.length;i++){const a=segs[i].stat,b=segs[i-1].stat;
-      dt+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${cdInfMarkOf(segs[i].ev)} 직전 구간 대비</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}`+
-        CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`</tr>`;}
+      dt+=`<tr><td class="text-left" style="padding-left:10px;font-weight:700">${cdInfMarkOf(segs[i].ev)} 직전 구간 대비</td>${cdInfDeltaTd(cdInfCr(b),cdInfCr(a),true)}${cdInfDeltaTd(cdInfKr(b),cdInfKr(a),true)}`+
+        CD_INF_NS.map(N=>cdInfDeltaTd(cdInfRate(b.N[N].x,b.N[N].m),cdInfRate(a.N[N].x,a.N[N].m))).join('')+`${cdInfDeltaTd(cdInfTot(b),cdInfTot(a))}${cdInfDeltaTd(cdInfEst(b),cdInfEst(a))}</tr>`;}
     document.getElementById('cdInfSeg').innerHTML+=dt+'</tbody></table><div class="cd-bk-cap" style="margin-top:6px">빨강 = 취소율 상승·계약률 하락, 초록 = 반대.</div>';
   }
   // 전후 같은 기간
